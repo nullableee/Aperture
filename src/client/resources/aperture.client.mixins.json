@@ -3,7 +3,8 @@
  "package": "why.nully.cry.client.mixin",
  "compatibilityLevel": "JAVA_25",
  "client": [
-  "MinecraftMixin"
+  "MinecraftMixin",
+  "GameRendererMixin"
  ],
  "injectors": {
   "defaultRequire": 1

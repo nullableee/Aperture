@@ -17,6 +17,7 @@ enum class Aperture {
  }
  val functions=FunctionRegistry(eventBus)
  @Volatile private var started=false
+ val initialized:Boolean get()=started
 
  @Synchronized fun initialize() {
   if (started) return

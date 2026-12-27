@@ -49,7 +49,7 @@ class FunctionRegistry(private val bus: IEventBus) {
    if (singleton!=null) return type.cast(singleton.get(null))
    return type.getConstructor().newInstance()
   } catch (error: ReflectiveOperationException) {
-   throw IllegalStateException("Cannot register ${type.name}: expected a Kotlin object or a public no-arg class",error)
+   throw IllegalStateException("cannot register ${type.name}: expected a kotlin object or a public no-arg class",error)
   }
  }
 }
