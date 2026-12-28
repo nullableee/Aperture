@@ -5,13 +5,29 @@ import why.nully.cry.client.graphics.composition.ClipRect
 import why.nully.cry.client.graphics.materials.GlassDraw
 import why.nully.cry.client.graphics.materials.GlassMaterial
 import why.nully.cry.client.graphics.materials.GlassRenderer
+import why.nully.cry.client.graphics.materials.GlassSettings
+import why.nully.cry.client.graphics.rendering.effects.GenieDraw
+import why.nully.cry.client.graphics.rendering.effects.GenieIsland
+import why.nully.cry.client.graphics.rendering.effects.GenieRenderer
+import why.nully.cry.client.graphics.rendering.shapes.LiquidBatch
+import why.nully.cry.client.graphics.rendering.shapes.LiquidDraw
 import why.nully.cry.client.graphics.rendering.shapes.ShapeBatch
 import why.nully.cry.client.graphics.rendering.shapes.ShapeDraw
+import why.nully.cry.client.graphics.rendering.text.MsdfBatch
+import why.nully.cry.client.graphics.rendering.text.MsdfFace
+import why.nully.cry.client.graphics.rendering.text.TextRun
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
 
 class Render2D internal constructor(val width:Float,val height:Float,val scale:Float) {
  private sealed interface Command
  private class Solids(val clip:ClipRect?,val items:MutableList<ShapeDraw>):Command
  private class Glass(val clip:ClipRect?,val item:GlassDraw):Command
+ private class Liquids(val clip:ClipRect?,val items:MutableList<LiquidDraw>):Command
+ private class Genie(val clip:ClipRect?,val item:GenieDraw,val contents:List<Command>,val glass:Boolean):Command
+
+ private class Text(val clip:ClipRect?,val face:MsdfFace,val runs:MutableList<TextRun>):Command
 
  private val owner=Thread.currentThread()
  private var open=true
@@ -20,6 +36,7 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
  private var bounds:ClipRect?=null
  private val commands=ArrayList<Command>(4)
  private var hasGlass=false
+ private var inGenie=false
 
  fun rect(x:Float,y:Float,width:Float,height:Float,color:Int) {
   shape(ShapeDraw(x,y,width,height,topLeft=color))
@@ -41,6 +58,10 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
   shape(ShapeDraw(x,y,width,height,radius,power,topLeft=0,strokeWidth=lineWidth,strokeColor=color))
  }
 
+ fun shadow(x:Float,y:Float,width:Float,height:Float,radius:Float,sigma:Float,color:Int,power:Float=4f) {
+  if (sigma.isFinite() && sigma>0f && color ushr 24!=0) shape(ShapeDraw(x,y,width,height,radius,power,topLeft=color,shadowSigma=sigma))
+ }
+
  fun circle(cx:Float,cy:Float,radius:Float,color:Int) {
   roundedRect(cx-radius,cy-radius,radius*2f,radius*2f,radius,color)
  }
@@ -49,19 +70,62 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
   ensureOpen()
   val x=dx+item.x
   val y=dy+item.y
-  if (!visible(x,y,item.width,item.height) || !item.radius.isFinite() || !item.power.isFinite() || !item.strokeWidth.isFinite()) return
+  val spread=item.shadowExtent
+  if (item.width<=0f || item.height<=0f || !item.shadowSigma.isFinite() || !visible(x-spread,y-spread,item.width+2f*spread,item.height+2f*spread) || !item.radius.isFinite() || !item.power.isFinite() || !item.strokeWidth.isFinite()) return
   val moved=if (dx==0f && dy==0f) item else item.copy(x=x,y=y)
   val last=commands.lastOrNull()
   if (last is Solids && last.clip==bounds) last.items.add(moved)
   else commands.add(Solids(bounds,arrayListOf(moved)))
  }
 
+ fun liquidSelection(fromX:Float,toX:Float,y:Float,width:Float,height:Float,progress:Float,top:Int,bottom:Int=top,rim:Int=0x485cafff,deformation:Float=-1f,opacity:Float=1f) {
+  ensureOpen()
+  if (!fromX.isFinite() || !toX.isFinite() || !height.isFinite() || height<=0f || !progress.isFinite()) return
+  val t=progress.coerceIn(0f,1f)
+  val distance=toX-fromX
+  val direction=if (distance<0f) -1f else 1f
+  val amount=when {
+   t<=0f || t>=1f -> 0f
+   deformation.isFinite() && deformation>=0f -> deformation
+   else -> sin(PI*t).toFloat()*(abs(distance)/(height*0.75f)).coerceIn(0f,1f)
+  }
+  val center=if (t<=0f) fromX else if (t>=1f) toX else fromX+distance*t
+  liquidDroplet(center,y,width,height,amount,direction*(2f*t-1f),top,bottom,rim,opacity)
+ }
+
+ fun liquidDroplet(centerX:Float,y:Float,width:Float,height:Float,amount:Float,skew:Float,top:Int,bottom:Int=top,rim:Int=0x485cafff,opacity:Float=1f) {
+  ensureOpen()
+  if (width<=0f || height<=0f || !width.isFinite() || !height.isFinite() || !amount.isFinite() || !skew.isFinite()) return
+  if (!opacity.isFinite() || opacity<=0f) return
+  val item=LiquidDraw(dx+centerX,dy+y,width,height,amount.coerceIn(0f,1f),skew.coerceIn(-1f,1f),top,bottom,rim,opacity.coerceIn(0f,1f))
+  if (!visible(item.centerX-item.extentX,item.y+height*0.5f-item.extentY,item.extentX*2f,item.extentY*2f)) return
+  val last=commands.lastOrNull()
+  if (last is Liquids && last.clip==bounds) last.items.add(item)
+  else commands.add(Liquids(bounds,arrayListOf(item)))
+ }
+
+ fun text(text:String,x:Float,y:Float,size:Float,color:Int,face:MsdfFace=MsdfFace.regular,weight:Float=0f) {
+  ensureOpen()
+  if (text.isEmpty() || color ushr 24==0 || !size.isFinite() || size<=0f || bounds?.empty==true) return
+  val px=dx+x;val py=dy+y
+  if (!px.isFinite() || !py.isFinite()) return
+  val run=TextRun(text,px,py,size,color,if (weight.isFinite()) weight.coerceIn(0f,0.018f) else 0f)
+  val last=commands.lastOrNull()
+  if (last is Text && last.clip==bounds && last.face==face) last.runs.add(run)
+  else commands.add(Text(bounds,face,arrayListOf(run)))
+ }
+
  fun blur(x:Float,y:Float,width:Float,height:Float,radius:Float=0f,power:Float=2f) {
   glass(GlassDraw(x,y,width,height,radius,GlassMaterial.blur,power))
  }
 
- fun glass(x:Float,y:Float,width:Float,height:Float,radius:Float,material:GlassMaterial=GlassMaterial(),power:Float=4f) {
+ fun glass(x:Float,y:Float,width:Float,height:Float,radius:Float,material:GlassMaterial=GlassMaterial.regular,power:Float=4f) {
   glass(GlassDraw(x,y,width,height,radius,material,power))
+ }
+
+ fun glass(x:Float,y:Float,width:Float,height:Float,radius:Float,power:Float=4f,preset:GlassMaterial=GlassMaterial.regular,configure:GlassSettings.()->Unit) {
+  ensureOpen()
+  glass(GlassDraw(x,y,width,height,radius,GlassSettings(preset).apply(configure).build(),power))
  }
 
  fun glass(item:GlassDraw) {
@@ -72,6 +136,29 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
   val moved=if (dx==0f && dy==0f) item else item.copy(x=x,y=y)
   commands.add(Glass(bounds,moved))
   hasGlass=true
+ }
+
+ fun genie(x:Float,y:Float,width:Float,height:Float,radius:Float,targetX:Float,targetY:Float,progress:Float,
+  targetWidth:Float=18f,targetHeight:Float=6f,power:Float=4f,shadowSigma:Float=0f,shadowOffset:Float=0f,
+  shadowColor:Int=0x8c000000.toInt(),islands:List<GenieIsland> = emptyList(),draw:Render2D.()->Unit) {
+  ensureOpen()
+  check(!inGenie) { "Nested Genie captures are not supported" }
+  if (!progress.isFinite() || progress<=0f) { draw();return }
+  if (progress>=1f) return
+  if (width<=0f || height<=0f || targetWidth<=0f || targetHeight<=0f ||
+   !listOf(x,y,width,height,radius,targetX,targetY,targetWidth,targetHeight,power,shadowSigma,shadowOffset).all { it.isFinite() }) { draw();return }
+  require(islands.size<=5 && islands.all { i ->
+   listOf(i.x,i.y,i.width,i.height,i.radius,i.power).all(Float::isFinite) && i.width>0f && i.height>0f &&
+    i.x>=-0.01f && i.y>=-0.01f && i.x+i.width<=width+0.01f && i.y+i.height<=height+0.01f
+  })
+  val item=GenieDraw(dx+x,dy+y,width,height,radius.coerceIn(0f,minOf(width,height)*0.5f),power.coerceIn(2f,8f),
+   dx+targetX,dy+targetY,targetWidth,targetHeight,progress,shadowSigma.coerceIn(0f,128f),shadowOffset.coerceIn(-128f,128f),shadowColor,islands.toList())
+  val child=Render2D(this.width,this.height,scale)
+  child.dx=dx;child.dy=dy;child.bounds=bounds;child.inGenie=true
+  try {
+   child.draw()
+   if (child.commands.isNotEmpty()) commands.add(Genie(bounds,item,child.commands.toList(),child.hasGlass))
+  } finally { child.finish() }
  }
 
  fun translate(x:Float,y:Float,draw:Render2D.()->Unit) {
@@ -100,17 +187,28 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
 
  private fun ensureOpen() { check(open && Thread.currentThread()===owner) { "Canvas is only valid inside its render event" } }
 
+ private fun renderCommands(target:RenderTarget,queued:List<Command>,glass:Boolean) {
+  var active=glass
+  if (active) GlassRenderer.beginFrame(target)
+  try {
+   for ((index,command) in queued.withIndex()) when (command) {
+    is Liquids -> LiquidBatch.draw(target,width,height,command.items,command.clip)
+    is Solids -> ShapeBatch.draw(target,width,height,command.items,command.clip)
+    is Text -> MsdfBatch.draw(target,width,height,command.face,command.runs,command.clip)
+    is Glass -> GlassRenderer.draw(target,width,height,command.item,command.clip)
+    is Genie -> {
+     if (active) { GlassRenderer.endFrame();active=false }
+     GenieRenderer.draw(target,width,height,command.item,command.clip) { image -> renderCommands(image,command.contents,command.glass) }
+     if (glass && queued.subList(index+1,queued.size).any { it is Glass }) { GlassRenderer.beginFrame(target);active=true }
+    }
+   }
+  } finally { if (active) GlassRenderer.endFrame() }
+ }
+
  internal fun submit(target:RenderTarget) {
   ensureOpen()
   open=false
-  if (commands.isEmpty()) return
-  if (hasGlass) GlassRenderer.beginFrame(target)
-  try {
-   for (command in commands) when (command) {
-    is Solids -> ShapeBatch.draw(target,width,height,command.items,command.clip)
-    is Glass -> GlassRenderer.draw(target,width,height,command.item,command.clip)
-   }
-  } finally { if (hasGlass) GlassRenderer.endFrame() }
+  if (commands.isNotEmpty()) renderCommands(target,commands,hasGlass)
  }
 
  internal fun finish() { open=false;commands.clear() }

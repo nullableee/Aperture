@@ -17,14 +17,21 @@ data class GlassMaterial(
  val adaptiveContrast: Float=0.70f,
  val gloss: Float=0.66f,
  val shadow: Float=0.21f,
- val mode: GlassMode=GlassMode.regular
+ val mode: GlassMode=GlassMode.regular,
+ val gyro: Float=1f
 ) {
  init {
   require(saturation in 0f..2f && luminance in 0f..2f)
   require(opacity in 0f..1f && clarity in 0f..1f && edge in 0f..1f)
-  require(refraction in 0f..48f && bevel in 0f..64f)
+  require(refraction in 0f..48f && bevel in 0f..64f && gyro in 0f..1f)
   require(dispersion in 0f..1f && fresnel in 0f..1f)
   require(ambientMix in 0f..1f && adaptiveContrast in 0f..1f && gloss in 0f..1f && shadow in 0f..1f)
+ }
+
+ fun forSize(width:Float,height:Float,reference:Float=64f):GlassMaterial {
+  require(width.isFinite() && height.isFinite() && reference.isFinite() && width>0f && height>0f && reference>0f)
+  val scale=minOf(width,height)/reference
+  return copy(refraction=(refraction*scale).coerceIn(0f,48f),bevel=(bevel*scale).coerceIn(0f,64f))
  }
 
  companion object {

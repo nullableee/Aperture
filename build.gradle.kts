@@ -50,6 +50,10 @@ tasks.named<ProcessResources>("processClientResources") {
  val modVersion=project.version.toString()
  inputs.property("version",modVersion)
  filesMatching("fabric.mod.json") { expand("version" to modVersion) }
+ exclude("assets/aperture/font/source/**")
+ filesMatching(listOf("assets/aperture/font/sf-pro*.json","assets/aperture/font/sf-pro*.png")) {
+  path="assets/aperture/msdf/$name"
+ }
 }
 
 tasks.withType<JavaCompile>().configureEach { options.release=25 }
@@ -63,6 +67,8 @@ java {
  sourceCompatibility=JavaVersion.VERSION_25
  targetCompatibility=JavaVersion.VERSION_25
 }
+
+tasks.withType<Jar>().configureEach { exclude("assets/aperture/font/source/**") }
 
 tasks.jar {
  val projectName=project.name

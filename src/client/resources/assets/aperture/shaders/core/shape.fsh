@@ -15,7 +15,14 @@ layout(location=0) out vec4 fragColor;
 float coverage(float d) { return clamp(0.5-d/max(fwidth(d),1e-6),0.0,1.0); }
 
 void main() {
- float outer=coverage(apertureCornerDistance(localPos,halfSize,edge.x,edge.y));
+ float d=apertureCornerDistance(localPos,halfSize,edge.x,edge.y);
+ if (edge.z<0.0) {
+  float t=clamp(d/-edge.z,-3.5,3.5);
+  float falloff=(1.0-smoothstep(3.0,3.5,t))/(1.0+exp(t*(1.5976+0.07056*t*t)));
+  fragColor=tl*falloff;
+  return;
+ }
+ float outer=coverage(d);
  vec2 uv=clamp(0.5+0.5*localPos/max(halfSize,vec2(1e-6)),0.0,1.0);
  vec4 fill=mix(mix(tl,tr,uv.x),mix(bl,br,uv.x),uv.y);
  fragColor=fill*outer;

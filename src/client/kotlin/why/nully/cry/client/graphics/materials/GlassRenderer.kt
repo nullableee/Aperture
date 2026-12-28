@@ -123,7 +123,7 @@ object GlassRenderer {
   val data=encoder.transientMemory().allocateGpuMapped(128L,alignment,GpuBuffer.USAGE_UNIFORM).use { memory ->
    val b=memory.data().order(ByteOrder.nativeOrder())
    b.putFloat(x).putFloat(y).putFloat(w).putFloat(h)
-   b.putFloat(viewWidth).putFloat(viewHeight).putFloat(pixelX).putFloat(pixelY)
+   b.putFloat(viewWidth).putFloat(viewHeight).putFloat(GlassGyroscope.lightX(style.gyro)).putFloat(GlassGyroscope.lightY(style.gyro))
    b.putFloat(left).putFloat(top).putFloat(right).putFloat(bottom)
    val tint=style.tint
    b.putFloat((tint ushr 16 and 255)/255f).putFloat((tint ushr 8 and 255)/255f)

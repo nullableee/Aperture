@@ -56,13 +56,15 @@ object ShapeBatch {
    for (s in shapes) {
     if (!s.x.isFinite() || !s.y.isFinite() || !s.width.isFinite() || !s.height.isFinite() || s.width<=0f || s.height<=0f) continue
     val hw=s.width*0.5f;val hh=s.height*0.5f
-    if (s.x>viewportWidth+px || s.y>viewportHeight+py || s.x+s.width < -px || s.y+s.height < -py) continue
+    val sigma=s.sigma
+    val padX=px+s.shadowExtent;val padY=py+s.shadowExtent
+    if (s.x>viewportWidth+padX || s.y>viewportHeight+padY || s.x+s.width < -padX || s.y+s.height < -padY) continue
     data.putFloat((s.x+hw)*sx-1f).putFloat(1f-(s.y+hh)*sy)
-    data.putFloat((hw+px)*sx).putFloat((hh+py)*sy)
-    data.putFloat(hw).putFloat(hh).putFloat(px).putFloat(py)
+    data.putFloat((hw+padX)*sx).putFloat((hh+padY)*sy)
+    data.putFloat(hw).putFloat(hh).putFloat(padX).putFloat(padY)
     data.putFloat(finiteClamp(s.radius,0f,minOf(hw,hh),0f))
     data.putFloat(finiteClamp(s.power,2f,8f,2f))
-    data.putFloat(finiteClamp(s.strokeWidth,0f,minOf(hw,hh),0f))
+    data.putFloat(if (sigma>0f) -sigma else finiteClamp(s.strokeWidth,0f,minOf(hw,hh),0f))
     rgba(data,s.topLeft);rgba(data,s.topRight);rgba(data,s.bottomRight);rgba(data,s.bottomLeft);rgba(data,s.strokeColor)
     ++count
    }

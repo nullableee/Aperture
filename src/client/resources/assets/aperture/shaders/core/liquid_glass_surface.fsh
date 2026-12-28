@@ -12,19 +12,6 @@ layout(location=0) in vec2 local;
 layout(location=1) in vec2 screen;
 layout(location=0) out vec4 pixel;
 
-vec3 apertureReadableBlur(vec2 uv) {
-  vec3 blurred=apertureUpsample(Soft,uv);
-  vec2 texel=1.0/vec2(textureSize(Sharp,0));
-  vec2 logical=max(frame.zw,vec2(0.01));
-  vec2 radius=texel*clamp(vec2(0.42)/logical,vec2(0.80),vec2(2.6));
-  vec2 diag=vec2(radius.x,-radius.y);
-  vec3 medium=0.25*(texture(Sharp,uv+radius).rgb+texture(Sharp,uv-radius).rgb
-   +texture(Sharp,uv+diag).rgb+texture(Sharp,uv-diag).rgb);
-  float saturation=max(medium.r,max(medium.g,medium.b))-min(medium.r,min(medium.g,medium.b));
-  float preserve=0.06+0.58/(1.0+60.0*saturation*saturation);
-  return mix(blurred,medium,preserve);
-}
-
 void main() {
  vec2 halfSize=panel.zw*0.5;
  float d=apertureCornerDistance(local,halfSize,profile.x,profile.y);
@@ -32,10 +19,13 @@ void main() {
  float coverage=clamp(0.5-d/aa,0.0,1.0);
  if (lighting.w>1.5) {
   if (coverage<=0.0) discard;
-  pixel=vec4(apertureReadableBlur(screen),coverage*optics.z);
+  pixel=vec4(apertureUpsample(Soft,screen),coverage*optics.z);
   return;
  }
 
+ vec2 neutralLight=vec2(-0.56,-0.86);
+ vec2 light=frame.w<0.0?frame.zw:neutralLight;
+ vec2 tilt=light-neutralLight;
  float depth=max(-d,0.0);
  float extent=min(halfSize.x,halfSize.y);
  float bevel=min(lens.z,extent);
@@ -43,7 +33,8 @@ void main() {
  vec3 shadowColor=vec3(0.0);
  if (profile.w>0.0 && bevel>0.0 && coverage<1.0) {
   float spread=bevel*0.9;
-  float shadowDistance=apertureCornerDistance(local-vec2(0.0,bevel*0.16),halfSize,profile.x,profile.y);
+  vec2 castDirection=normalize(vec2(-0.8*tilt.x,1.0-0.45*tilt.y));
+  float shadowDistance=apertureCornerDistance(local-castDirection*(bevel*0.16),halfSize,profile.x,profile.y);
   float falloff=1.0-smoothstep(0.0,spread,max(shadowDistance,0.0));
   if (falloff>0.0) {
    vec3 underneath=texture(Soft,screen).rgb;
@@ -60,8 +51,9 @@ void main() {
 
  float refraction=min(lens.x,extent*0.85);
  float mode=lighting.w;
- vec2 outward=glassBevelNormal(local,halfSize,profile.x,profile.y,max(bevel,aa));
- vec3 normal=glassSurfaceNormal(outward,depth,bevel);
+ vec3 optical=glassBevelField(local,halfSize,profile.x,profile.y,bevel,depth);
+ vec2 outward=optical.xy;
+ vec3 normal=glassSurfaceNormal(outward,optical.z,bevel);
  float slope=length(normal.xy);
  float activity=1.0-exp(-refraction*0.42);
 
@@ -70,6 +62,8 @@ void main() {
  vec2 shift=mix(magnification,field,smoothstep(0.0,0.5,slope));
  vec2 uv=screen+glassScreenOffset(shift);
  float lip=smoothstep(0.08,0.78,slope);
+ float lipMask=1.0-smoothstep(0.0,max(aa,min(bevel,18.0)),optical.z);
+ lip*=mix(1.0,lipMask,smoothstep(18.0,32.0,bevel)*(1.0-mode));
  float clarity=mix(optics.w,1.0,lip*activity*mix(0.56,0.40,mode));
 
  vec3 clear=texture(Sharp,uv).rgb;
@@ -83,10 +77,7 @@ void main() {
  }
 
  vec3 scene=clear;
- if (clarity<0.9999) {
-  vec3 backdrop=mode<0.5?apertureReadableBlur(uv):apertureUpsample(Soft,uv);
-  scene=mix(backdrop,clear,clarity);
- }
+ if (clarity<0.9999) scene=mix(apertureUpsample(Soft,uv),clear,clarity);
  vec3 ambient=scene;
  if (lighting.x>0.0 && slope>0.015) {
   float reach=depth+min(bevel*0.6+refraction*0.4,18.0);
@@ -99,20 +90,26 @@ void main() {
  color=mix(color,ambient,spill*mix(0.15,0.10,mode));
  color=glassAdapt(color,lighting.y,mode);
 
- float fresnel=lens.w*pow(clamp(1.0-normal.z,0.0,1.0),4.0);
- float rim=1.0-smoothstep(0.25,1.6,depth/aa);
- float facing=dot(outward,vec2(-0.56,-0.828493));
- float falloff=smoothstep(0.01,0.76,slope);
- float shade=profile.z*max(-facing,0.0)*falloff*0.32;
+ float fresnel=lens.w*pow(clamp(1.0-normal.z,0.0,1.0),3.0);
+ float t=clamp(optical.z/max(bevel,aa),0.0,1.0);
+ float rimWidth=max(1.4*aa,min(0.07*bevel,1.35));
+ float rim=1.0-smoothstep(0.18*aa,rimWidth,depth);
+ float facing=dot(outward,light)/max(abs(outward.x)+abs(outward.y),1e-5);
+ float key=clamp(facing*0.5+0.5,0.0,1.0);
+ float lightWidth=max(aa,min(bevel*0.76,8.0));
+ float shoulder=1.0-smoothstep(0.0,lightWidth,optical.z);
+ float inner=smoothstep(0.02,0.22,t)*(1.0-smoothstep(0.44,1.0,t));
+ vec2 position=local/max(halfSize,vec2(1e-5));
+ float faceHeight=clamp(0.5+0.5*(position.y*(1.0-0.28*tilt.y)-0.36*position.x*tilt.x),0.0,1.0);
+ float shade=profile.z*(inner*(0.018+0.24*(1.0-key))+0.055*faceHeight+rim*0.08*(1.0-key));
  color*=1.0-shade;
 
- vec3 reflected=mix(vec3(1.0),clamp(ambient*0.85+0.20,0.0,1.0),lighting.x*0.73);
- float key=pow(max(dot(normal,vec3(-0.32,-0.48,0.816823)),0.0),32.0);
- float fill=pow(max(dot(normal,vec3(0.36,0.24,0.901554)),0.0),44.0);
- float specular=lighting.z*falloff*(0.23*key+0.065*fill);
- float edgeLight=profile.z*rim*(0.12+0.68*max(facing,0.0));
- float reflection=fresnel*(0.17+0.25*max(facing,0.0));
- color=mix(color,reflected,clamp(specular+edgeLight+reflection,0.0,0.66));
+ vec3 reflected=mix(vec3(1.0),clamp(ambient*0.62+0.40,0.0,1.0),lighting.x*0.63);
+ float gloss=lighting.z*shoulder*(0.012+0.11*key);
+ float edgeLight=profile.z*rim*(0.14+0.92*key);
+ float reflection=fresnel*(0.10+0.15*key)*(1.0-smoothstep(0.0,max(aa,min(bevel,12.0)),optical.z));
+ float lift=lighting.z*(1.0-faceHeight)*0.024;
+ color=mix(color,reflected,clamp(gloss+edgeLight+reflection+lift,0.0,0.72));
  float alpha=coverage*optics.z;
  float shadowUnder=shadow*(1.0-alpha);
  float combined=alpha+shadowUnder;

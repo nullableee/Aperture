@@ -40,3 +40,9 @@ replay_*.log
 *.jfr
 
 .kotlin/
+
+# local logs and private font assets
+/logs/
+/src/client/resources/assets/aperture/font/source/
+/src/client/resources/assets/aperture/font/sf-pro*
+/src/client/resources/assets/aperture/msdf/sf-pro*
