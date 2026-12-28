@@ -20,6 +20,7 @@ internal interface MediaBackend {
  fun read():List<MediaSample>
  fun command(source:String,id:String,action:MediaAction,positionMs:Long):Boolean
  fun artwork(source:String,id:String):MediaArtwork?=null
+ fun close() {}
 }
 
 internal object MediaProcess {
@@ -167,8 +168,10 @@ internal object MediaImages {
 }
 
 internal class MacMedia:MediaBackend {
- private data class App(val source:String,val name:String,val bundle:String,val millis:Boolean)
- private val apps=listOf(App("music","Music","com.apple.Music",false),App("spotify","Spotify","com.spotify.client",true))
+ private data class App(val source:String,val name:String,val bundle:String,val millis:Boolean,val artist:String="artist")
+ private val apps=listOf(App("music","Music","com.apple.Music",false),App("spotify","Spotify","com.spotify.client",true),
+  App("tv","TV","com.apple.TV",false,"director"))
+ private val quickTime=App("quicktime","QuickTime Player","com.apple.QuickTimePlayerX",false)
  private val deniedUntil=HashMap<String,Long>()
  private var artKey=""
  private var artAttemptAt=0L
@@ -193,7 +196,7 @@ internal class MacMedia:MediaBackend {
      set t to current track
      set ident to $id as text
      set n to name of t as text
-     set a to artist of t as text
+     set a to ${app.artist} of t as text
      set b to album of t as text
      set d to duration of t as text
      set p to player position as text
@@ -211,9 +214,56 @@ internal class MacMedia:MediaBackend {
   return MediaSample(app.source,MediaTrack(key,clean(f[1]),clean(f[2]),clean(f[3]),duration,position.coerceAtMost(duration.takeIf { it>0 } ?: Long.MAX_VALUE),playing))
  }
 
- override fun read():List<MediaSample> = apps.mapNotNull(::observe)
+ private fun quickTimeScript(operation:String)= """
+  on run argv
+   if application id "${quickTime.bundle}" is not running then return ""
+   tell application id "${quickTime.bundle}"
+    with timeout of 2 seconds
+     if (count of windows) is 0 then return ""
+     set w to front window
+     set d to document of w
+     if d is missing value then return ""
+     if file of d is missing value then return ""
+     set len to duration of d
+     if len <= 0 then return ""
+     set ident to (id of w as text) & ":" & (name of d as text) & ":" & (len as text)
+     $operation
+    end timeout
+   end tell
+  end run
+ """.trimIndent()
+
+ private fun observeQuickTime():MediaSample? {
+  if (!running(quickTime) || deniedUntil[quickTime.source]?.let { System.nanoTime()-it<0L }==true) return null
+  val raw=script(quickTimeScript("""
+   return ident & (ASCII character 31) & (name of d as text) & (ASCII character 31) & (len as text) & (ASCII character 31) & (current time of d as text) & (playing of d as text)
+  """.trimIndent())) ?: run { deniedUntil[quickTime.source]=System.nanoTime()+15_000_000_000L;return null }
+  val f=raw.split(sep)
+  if (f.size!=5 || f[0].length !in 1..512 || f[1].isBlank() || f[4] !in setOf("true","false")) return null
+  val duration=milliseconds(f[2],1000.0)
+  if (duration<=0) return null
+  val key=quickTime.source+":"+f[0]
+  return MediaSample(quickTime.source,MediaTrack(key,clean(f[1]),"","",duration,milliseconds(f[3],1000.0).coerceAtMost(duration),f[4]=="true",controls=MediaControls(previous=false,next=false)))
+ }
+
+ private fun commandQuickTime(id:String,action:MediaAction,positionMs:Long):Boolean {
+  if (!id.startsWith(quickTime.source+":") || !running(quickTime)) return false
+  val operation=when (action) {
+   MediaAction.playPause -> "if playing of d then\nset rate of d to 0\nelse\nset rate of d to 1\nend if"
+   MediaAction.seek -> "set current time of d to ((item 2 of argv) as real) / 1000"
+   else -> return false
+  }
+  return script(quickTimeScript("""
+   if ident is not item 1 of argv then return ""
+   $operation
+   return "ok"
+  """.trimIndent()),id.removePrefix(quickTime.source+":"),positionMs.toString())=="ok"
+ }
+
+ override fun read():List<MediaSample> = apps.mapNotNull(::observe)+listOfNotNull(observeQuickTime(),MacBrowserMedia.read())
 
  override fun command(source:String,id:String,action:MediaAction,positionMs:Long):Boolean {
+  if (source==quickTime.source) return commandQuickTime(id,action,positionMs)
   val app=apps.firstOrNull { it.source==source } ?: return false
   if (!running(app)) return false
   val trackId=if (app.millis) "id of current track" else "persistent ID of current track"
@@ -238,10 +288,11 @@ internal class MacMedia:MediaBackend {
  }
 
  override fun artwork(source:String,id:String):MediaArtwork? {
+  if (source=="browser") return MacBrowserMedia.artwork(id)
+  val app=apps.firstOrNull { it.source==source } ?: return null
   val now=System.nanoTime()
   if (id==artKey && (cachedArt!=null || now-artAttemptAt<30_000_000_000L)) return cachedArt
   artKey=id;artAttemptAt=now;cachedArt=null
-  val app=apps.firstOrNull { it.source==source } ?: return null
   if (!running(app)) return null
   val trackId=if (app.millis) "id of current track" else "persistent ID of current track"
   val operation=if (app.millis) "return artwork url of current track" else "return raw data of artwork 1 of current track"
@@ -268,53 +319,6 @@ internal class MacMedia:MediaBackend {
  }
 }
 
-internal class LinuxMedia:MediaBackend {
- private val executable=listOf("/usr/bin/playerctl","/usr/local/bin/playerctl").firstOrNull { Files.isExecutable(Path.of(it)) }
- private val separator='\u001f'
- private val playerName=Regex("[A-Za-z0-9_.-]{1,128}")
- private val artUrls=HashMap<String,String>()
- private var artKey=""
- private var artAttemptAt=0L
- private var cachedArt:MediaArtwork?=null
- private fun run(vararg args:String)=executable?.let { MediaProcess.run(listOf(it)+args,timeout=800) }
-
- override fun read():List<MediaSample> {
-  artUrls.clear()
-  val players=run("--list-all")?.lineSequence()?.filter { playerName.matches(it) }?.take(6)?.toList() ?: return emptyList()
-  val template=listOf("{{mpris:trackid}}","{{title}}","{{artist}}","{{album}}","{{mpris:length}}","{{position}}","{{status}}","{{mpris:artUrl}}").joinToString(separator.toString())
-  return players.mapNotNull { name ->
-   val f=run("--player="+name,"metadata","--format",template)?.split(separator) ?: return@mapNotNull null
-   if (f.size!=8 || f[1].isBlank() || f[6] !in setOf("Playing","Paused")) return@mapNotNull null
-   val trackId=LocalLyrics.digest(f.take(4).joinToString(separator.toString()))
-   val duration=milliseconds(f[4],0.001)
-   val id=name+":"+trackId.take(256)
-   if (MediaImages.artworkUri(f[7])!=null || MediaImages.browserPath(name,f[7])!=null) artUrls[id]=f[7]
-   MediaSample(name,MediaTrack(id,clean(f[1]),clean(f[2]),clean(f[3]),duration,
-    milliseconds(f[5],0.001).coerceAtMost(duration.takeIf { it>0 } ?: Long.MAX_VALUE),f[6]=="Playing"))
-  }
- }
-
- override fun artwork(source:String,id:String):MediaArtwork? {
-  val url=artUrls[id] ?: return null
-  val key=id+":"+url
-  val now=System.nanoTime()
-  if (key==artKey && (cachedArt!=null || now-artAttemptAt<30_000_000_000L)) return cachedArt
-  artKey=key;artAttemptAt=now;cachedArt=null
-  cachedArt=(if (url.startsWith("file:")) MediaImages.browserArtwork(source,url) else MediaImages.download(url))?.let { MediaImages.decode(LocalLyrics.digest(key),it) }
-  return cachedArt
- }
-
- override fun command(source:String,id:String,action:MediaAction,positionMs:Long):Boolean {
-  if (!playerName.matches(source) || read().none { it.source==source && it.track.id==id }) return false
-  val args=when (action) {
-   MediaAction.previous -> listOf("previous")
-   MediaAction.playPause -> listOf("play-pause")
-   MediaAction.next -> listOf("next")
-   MediaAction.seek -> listOf("position",String.format(Locale.ROOT,"%.3f",positionMs/1000.0))
-  }
-  return run("--player="+source,*args.toTypedArray())!=null
- }
-}
 
 private fun clean(text:String)=text.map { if (it.isISOControl()) ' ' else it }.joinToString("").trim().take(256)
 

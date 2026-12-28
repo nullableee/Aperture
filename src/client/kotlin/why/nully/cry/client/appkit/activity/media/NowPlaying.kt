@@ -2,100 +2,160 @@ package why.nully.cry.client.appkit.activity.media
 
 import net.fabricmc.loader.api.FabricLoader
 import java.util.Locale
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.Future
 import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 object NowPlaying {
- private data class Current(val source:String,val track:MediaTrack)
+ private data class Current(val source:String,val track:MediaTrack,val revision:Long)
  private val current=AtomicReference<Current?>()
- private class Session {
-  val backend by lazy {
-   val os=System.getProperty("os.name","").lowercase(Locale.ROOT)
-   when {
-    os.contains("mac") -> MacMedia()
-    os.contains("linux") -> LinuxMedia()
-    os.contains("windows") -> WindowsMedia()
-    else -> null
-   }
+ private val staleAt=12_000_000_000L
+ private class Enrichment(name:String) {
+  private val worker=ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,ArrayBlockingQueue(1)) { command ->
+   Thread(command,name).apply { isDaemon=true }
   }
-  var lyricId=""
-  var lyricCheckedAt=0L
-  var lyrics:List<LyricLine> = emptyList()
+  private var job:Future<*>?=null
+  fun submit(task:()->Unit) {
+   cancel()
+   job=worker.submit(task)
+  }
+  fun busy()=job?.isDone==false
+  fun cancel() { job?.cancel(true);job=null;worker.queue.clear() }
+  fun close() { cancel();worker.shutdownNow() }
+ }
+ private class Session {
+  val worker=ScheduledThreadPoolExecutor(1) { command -> Thread(command,"Aperture Now Playing").apply { isDaemon=true } }.apply {
+   removeOnCancelPolicy=true
+  }
+  val artwork=Enrichment("Aperture Artwork")
+  val lyrics=Enrichment("Aperture Lyrics")
   val lyricCache=LocalLyrics.Cache()
+  var backend:MediaBackend?=null
+  var initialized=false
+  var revision=0L
+  var artAttemptAt=0L
+  var lyricAttemptAt=0L
+  var queued=0
  }
  private var session:Session?=null
- private var executor:ScheduledThreadPoolExecutor?=null
- private var generation=0L
- private var queued=0
- private val staleAt=12_000_000_000L
 
  fun snapshot():MediaTrack? = current.get()?.track?.takeIf { System.nanoTime()-it.observedAt in 0L until staleAt }
 
  @Synchronized fun start() {
-  if (executor!=null) return
-  val id=++generation
+  if (session!=null) return
   val active=Session()
   session=active
-  val worker=ScheduledThreadPoolExecutor(1) { command -> Thread(command,"Aperture Now Playing").apply { isDaemon=true } }
-  worker.removeOnCancelPolicy=true
-  executor=worker
-  worker.scheduleWithFixedDelay({ poll(id,active) },0,1200,TimeUnit.MILLISECONDS)
+  active.worker.scheduleWithFixedDelay({ poll(active) },0,1200,TimeUnit.MILLISECONDS)
  }
 
  @Synchronized fun stop() {
-  ++generation
-  executor?.shutdownNow()
-  executor=null
+  val active=session ?: return
   session=null
   current.set(null)
-  queued=0
+  active.worker.shutdownNow()
+  active.artwork.close()
+  active.lyrics.close()
+  val adapter=active.backend
+  if (adapter!=null) Thread({ try { adapter.close() } catch (_:Exception) {} },"Aperture Media Close").apply { isDaemon=true }.start()
  }
 
  @Synchronized fun command(action:MediaAction,positionMs:Long=0,expectedTrackId:String?=null) {
-  val worker=executor ?: return
   val active=session ?: return
   val selected=current.get()?.takeIf { System.nanoTime()-it.track.observedAt in 0L until staleAt } ?: return
   if (expectedTrackId!=null && selected.track.id!=expectedTrackId) return
-  if (queued>=8 || (action==MediaAction.seek && selected.track.durationMs<=0L)) return
+  if (!selected.track.controls.allows(action) || active.queued>=8 || (action==MediaAction.seek && selected.track.durationMs<=0L)) return
   val safePosition=positionMs.coerceIn(0L,selected.track.durationMs.coerceAtLeast(0L))
-  val id=generation
-  queued++
+  active.queued++
   try {
-   worker.execute {
+   active.worker.execute {
     try {
-     if (!valid(id) || current.get()?.let { it.source==selected.source && it.track.id==selected.track.id }!=true) return@execute
-     if (active.backend?.command(selected.source,selected.track.id,action,safePosition)==true) poll(id,active)
-    } catch (_:Exception) {} finally { synchronized(this) { if (id==generation) queued-- } }
+     if (!valid(active) || current.get()?.let { it.revision==selected.revision && it.track.controls.allows(action) }!=true) return@execute
+     if (active.backend?.command(selected.source,selected.track.id,action,safePosition)==true) poll(active)
+    } catch (_:Exception) {} finally { synchronized(this) { active.queued-- } }
    }
-  } catch (_:Exception) { queued-- }
+  } catch (_:Exception) { active.queued-- }
  }
 
- @Synchronized private fun valid(id:Long)=generation==id && executor!=null
+ @Synchronized private fun valid(active:Session)=session===active
 
- private fun poll(id:Long,active:Session) {
-  if (!valid(id)) return
+ private fun backend(active:Session):MediaBackend? {
+  if (active.initialized) return active.backend
+  val os=System.getProperty("os.name","").lowercase(Locale.ROOT)
+  val adapter=when {
+   os.contains("mac") -> MacMedia()
+   os.contains("linux") -> LinuxMedia()
+   os.contains("windows") -> WindowsMedia()
+   else -> null
+  }
+  synchronized(this) {
+   if (valid(active)) { active.initialized=true;active.backend=adapter;return adapter }
+  }
+  adapter?.close()
+  return null
+ }
+
+ private fun poll(active:Session) {
+  if (!valid(active)) return
   try {
-   val adapter=active.backend ?: return
+   val adapter=backend(active) ?: return
    val previous=current.get()
    val values=adapter.read()
    val chosen=values.firstOrNull { it.track.playing && it.source==previous?.source } ?:
     values.firstOrNull { it.track.playing } ?: values.firstOrNull { it.source==previous?.source } ?: values.firstOrNull()
-   val enriched=chosen?.let { sample ->
-    val prior=previous?.track?.takeIf { it.id==sample.track.id && previous.source==sample.source }
-    val artwork=prior?.artwork ?: adapter.artwork(sample.source,sample.track.id)
-    val now=System.nanoTime()
-    if (active.lyricId!=sample.track.id || now-active.lyricCheckedAt>=5_000_000_000L) {
-     active.lyricId=sample.track.id;active.lyricCheckedAt=now
-     active.lyrics=active.lyricCache.read(FabricLoader.getInstance().configDir.resolve("aperture").resolve("lyrics"),sample.track)
+   synchronized(this) {
+    if (!valid(active)) return
+    val prior=current.get()
+    if (chosen==null) {
+     if (prior!=null) { active.revision++;active.artwork.cancel();active.lyrics.cancel() }
+     current.set(null)
+     return
     }
-    Current(sample.source,sample.track.copy(artwork=artwork,lyrics=active.lyrics))
+    val same=prior?.source==chosen.source && prior.track.id==chosen.track.id
+    if (!same) {
+     active.revision++
+     active.artwork.cancel();active.lyrics.cancel()
+     active.artAttemptAt=0L;active.lyricAttemptAt=0L
+    }
+    val selected=Current(chosen.source,chosen.track.copy(
+     artwork=chosen.track.artwork ?: prior?.track?.artwork?.takeIf { same },
+     lyrics=if (same) prior.track.lyrics else chosen.track.lyrics),active.revision)
+    current.set(selected)
+    enrich(active,adapter,selected)
    }
-   synchronized(this) { if (valid(id)) current.set(enriched) }
   } catch (_:Exception) {
    synchronized(this) {
-    if (valid(id) && current.get()?.let { System.nanoTime()-it.track.observedAt>=staleAt }==true) current.set(null)
+    if (valid(active) && current.get()?.let { System.nanoTime()-it.track.observedAt>=staleAt }==true) {
+     active.revision++;active.artwork.cancel();active.lyrics.cancel();current.set(null)
+    }
    }
   }
+ }
+
+ private fun enrich(active:Session,adapter:MediaBackend,selected:Current) {
+  val now=System.nanoTime()
+  if (selected.track.artwork==null && !active.artwork.busy() && (active.artAttemptAt==0L || now-active.artAttemptAt>=30_000_000_000L)) {
+   active.artAttemptAt=now
+   active.artwork.submit {
+    val result=try { adapter.artwork(selected.source,selected.track.id) } catch (_:Exception) { null }
+    if (result!=null) publish(active,selected) { it.copy(artwork=result) }
+   }
+  }
+  if (!active.lyrics.busy() && (active.lyricAttemptAt==0L || now-active.lyricAttemptAt>=5_000_000_000L)) {
+   active.lyricAttemptAt=now
+   active.lyrics.submit {
+    val result=try { active.lyricCache.read(FabricLoader.getInstance().configDir.resolve("aperture").resolve("lyrics"),selected.track) }
+     catch (_:Exception) { emptyList() }
+    publish(active,selected) { it.copy(lyrics=result) }
+   }
+  }
+ }
+
+ @Synchronized private fun publish(active:Session,selected:Current,transform:(MediaTrack)->MediaTrack) {
+  val latest=current.get() ?: return
+  if (!valid(active) || latest.revision!=selected.revision || latest.source!=selected.source || latest.track.id!=selected.track.id) return
+  current.set(latest.copy(track=transform(latest.track)))
  }
 }

@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Aperture Media",
+  "description": "Share the current media metadata of one explicitly selected tab with Aperture.",
+  "version": "0.1.0",
+  "permissions": ["activeTab", "scripting", "nativeMessaging"],
+  "incognito": "not_allowed",
+  "action": {"default_title": "Share this tab's media with Aperture"},
+  "background": {"service_worker": "worker.js"}
+}

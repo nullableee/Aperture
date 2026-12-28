@@ -4,6 +4,7 @@ import why.nully.cry.client.appkit.activity.IslandActivity
 import why.nully.cry.client.appkit.activity.IslandKind
 import why.nully.cry.client.appkit.activity.media.MediaTrack
 import why.nully.cry.client.appkit.activity.media.MediaAction
+import why.nully.cry.client.appkit.activity.media.MediaControls
 import why.nully.cry.client.appkit.activity.media.NowPlaying
 import why.nully.cry.client.appkit.layout.PanelRect
 import why.nully.cry.client.graphics.animation.MotionClock
@@ -56,6 +57,7 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
   val py=(y-target.rect.y)/s
   val logicalW=target.rect.w/s
   if (target.duration>0L && py in 53f..67f && px in 14f..(logicalW-14f)) {
+   if (!target.controls.seek) return true
    val fraction=((px-14f)/(logicalW-28f)).coerceIn(0f,1f)
    mediaCommand(target.trackId,MediaAction.seek,(target.duration*fraction.toDouble()).roundToLong().coerceIn(0L,target.duration))
    return true
@@ -68,11 +70,12 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
    abs(offset-42f)<=17f -> MediaAction.next
    else -> return false
   }
+  if (!target.controls.allows(action)) return true
   mediaCommand(target.trackId,action,0L)
   return true
  }
 
- private data class MusicControls(val rect:PanelRect,val scale:Float,val trackId:String,val duration:Long)
+ private data class MusicControls(val rect:PanelRect,val scale:Float,val trackId:String,val duration:Long,val controls:MediaControls)
 
  fun paint(canvas:Render2D,activities:List<IslandActivity>,expanded:Boolean,showIdle:Boolean=true,now:Long=System.nanoTime()) {
   if (canvas.width<36f || canvas.height<24f) { reset();return }
@@ -140,7 +143,7 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
    if (blend>0.02f && rawH>=rowY+6f) expandedSecondary.paint { item,alpha ->
     expandedRow(this,r,item,factor,blend*alpha*visibility,rowY)
    }
-   if (large && music!=null && content.currentOpacity>=0.8f && rawH>=114f && rawW>=210f) control=MusicControls(r,factor,music.id,music.durationMs)
+   if (large && music!=null && content.currentOpacity>=0.8f && rawH>=114f && rawW>=210f) control=MusicControls(r,factor,music.id,music.durationMs,music.controls)
   }
   if (b>0f) {
    val br=PanelRect(r.right+gap,y+(max(27f*factor,h.coerceAtMost(32f*factor))-bw)*0.5f,bw,bw)
@@ -273,7 +276,7 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
    if (duration>0L) {
     val progress=(position.toDouble()/duration).coerceIn(0.0,1.0).toFloat()
     if (progress>0f) c.roundedRect(x,by,barW*progress,3f*s,1.5f*s,opacity(0xffd5d5da.toInt(),alpha))
-    c.circle(x+barW*progress,by+1.5f*s,2.4f*s,opacity(0xfff5f5f8.toInt(),alpha))
+    if (track.controls.seek) c.circle(x+barW*progress,by+1.5f*s,2.4f*s,opacity(0xfff5f5f8.toInt(),alpha))
    }
    val elapsed=formatTime(position)
    val leftTime=if (duration>0L) "-"+formatTime((duration-position).coerceAtLeast(0L)) else "--:--"
@@ -284,9 +287,9 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
   if (r.h>=108f*s) {
    val mid=r.x+r.w*0.5f
    val cy=r.y+92f*s
-   transport(c,mid-42f*s,cy,s,MediaAction.previous,track.playing,alpha)
-   transport(c,mid,cy,s,MediaAction.playPause,track.playing,alpha)
-   transport(c,mid+42f*s,cy,s,MediaAction.next,track.playing,alpha)
+   transport(c,mid-42f*s,cy,s,MediaAction.previous,track.playing,alpha*(if (track.controls.previous) 1f else 0.30f))
+   transport(c,mid,cy,s,MediaAction.playPause,track.playing,alpha*(if (track.controls.playPause) 1f else 0.30f))
+   transport(c,mid+42f*s,cy,s,MediaAction.next,track.playing,alpha*(if (track.controls.next) 1f else 0.30f))
   }
   if (r.h>=160f*s) lyrics(c,r,track,position,s,alpha)
  }

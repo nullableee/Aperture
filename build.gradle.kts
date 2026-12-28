@@ -39,7 +39,9 @@ dependencies {
  for (library in listOf(
   "org.reflections:reflections:0.10.2",
   "org.javassist:javassist:3.31.0-GA",
-  "meteordevelopment:orbit:0.2.3"
+  "meteordevelopment:orbit:0.2.3",
+  "com.github.hypfvieh:dbus-java-core:5.1.1",
+  "com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.1.1"
  )) {
   "clientImplementation"(library)
   include(library)
