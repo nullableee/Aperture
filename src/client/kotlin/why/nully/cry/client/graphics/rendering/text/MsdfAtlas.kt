@@ -15,6 +15,9 @@ internal class MsdfAtlas private constructor(val width:Int,val height:Int,val ra
  private val replacement=glyphs[0xfffd] ?: glyphs.getValue('?'.code)
  private val space=glyphs.getValue(32)
 
+ private fun glyph(cp:Int)=glyphs[cp] ?: if (cp==0xa0 || cp==0x202f) space else replacement
+ private fun kerning(previous:Int,next:Int)=if (previous>=0 && pairs.isNotEmpty()) pairs[key(previous,next)] ?: 0f else 0f
+
  fun layout(s:String,size:Float,emit:GlyphSink?=null):Float {
   if (s.isEmpty() || !size.isFinite() || size<=0f) return 0f
   var x=0f;var baseline=ascent;var width=0f;var previous=-1;var i=0
@@ -32,12 +35,39 @@ internal class MsdfAtlas private constructor(val width:Int,val height:Int,val ra
     previous=-1
     continue
    }
-   val g=glyphs[cp] ?: if (cp==0xa0 || cp==0x202f) space else replacement
-   if (previous>=0 && pairs.isNotEmpty()) x+=pairs[key(previous,g.code)] ?: 0f
+   val g=glyph(cp)
+   x+=kerning(previous,g.code)
    if (emit!=null && g.right>g.left && g.bottom>g.top) emit.put(g,x*size,baseline*size)
    x+=g.advance;previous=g.code
   }
   return max(width,x)*size
+ }
+
+ fun fit(s:String,size:Float,maxWidth:Float):String? {
+  if (!size.isFinite() || size<=0f || maxWidth.isNaN() || maxWidth<0f) return null
+  if (s.isEmpty()) return s
+  val ellipsis=glyph('…'.code)
+  val ellipsisFits=max(0f,ellipsis.advance)*size<=maxWidth
+  var x=0f;var width=0f;var previous=-1;var i=0;var best=0
+  val tab=space.advance*4f
+  while (i<s.length) {
+   val cp=s.codePointAt(i)
+   i+=Character.charCount(cp)
+   if (cp==10 || cp==13) {
+    if (cp==13 && i<s.length && s[i]=='\n') i++
+    width=max(width,x);x=0f;previous=-1
+   } else if (cp==9) {
+    if (tab>0f) x=(kotlin.math.floor(x/tab)+1f)*tab
+    previous=-1
+   } else {
+    val g=glyph(cp)
+    x+=kerning(previous,g.code)
+    x+=g.advance;previous=g.code
+   }
+   if (i<s.length && ellipsisFits && max(width,x+kerning(previous,ellipsis.code)+ellipsis.advance)*size<=maxWidth) best=i
+  }
+  if (max(width,x)*size<=maxWidth) return s
+  return if (ellipsisFits) s.substring(0,best)+"…" else null
  }
 
  companion object {

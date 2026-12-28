@@ -50,39 +50,31 @@ vec2 glassCornerProfile(float delta,float r,float power) {
  return vec2(r*(1.0-x),1.0/(1.0+weight));
 }
 
-vec3 glassBevelField(vec2 p,vec2 halfSize,float radius,float power,float width,float depth) {
+vec4 glassBevelField(vec2 p,vec2 halfSize,float radius,float power,float width,float depth) {
  float extent=min(halfSize.x,halfSize.y);
  float r=clamp(radius,0.0,extent);
- float blend=r>0.0?smoothstep(0.65*r,r,width):0.0;
- if (blend<=0.0 || width<=0.0 || r==extent)
-  return vec3(glassBevelNormal(p,halfSize,r,power,width),depth);
+ float k=clamp(power,2.0,8.0);
+ if (width<=1e-5) return vec4(glassBevelNormal(p,halfSize,r,k,width),depth,r);
  vec2 side=halfSize-abs(p);
  float delta=abs(side.x-side.y);
  float e=min(side.x,side.y);
- float inner=min(max(r,width),extent-width);
- vec2 outerProfile=glassCornerProfile(delta,r,power);
- vec2 innerProfile=glassCornerProfile(delta,inner,power);
- float opticalDepth=max(0.0,(e-outerProfile.x)*width/(width+innerProfile.x-outerProfile.x));
- float nearest=mix(outerProfile.y,innerProfile.y,clamp(opticalDepth/width,0.0,1.0));
- if (inner<r && delta<r) {
-  float taper=(inner-r)/width;
-  opticalDepth=min(opticalDepth,width);
-  for (int i=0;i<2;i++) {
-   float cr=max(r+taper*opticalDepth,0.0);
-   vec2 c=glassCornerProfile(delta,cr,power);
-   float derivative=(c.x+delta*(1.0-c.y))/max(cr,1e-6);
-   opticalDepth=clamp(opticalDepth+(e-c.x-opticalDepth)/(1.0+taper*derivative),0.0,width);
-  }
-  nearest=glassCornerProfile(delta,max(r+taper*opticalDepth,0.0),power).y;
+ float inner=min(max(r,width*0.55),extent-width);
+ float taper=(inner-r)/width;
+ vec2 outerProfile=glassCornerProfile(delta,r,k);
+ vec2 innerProfile=glassCornerProfile(delta,inner,k);
+ float opticalDepth=clamp((e-outerProfile.x)*width/max(width+innerProfile.x-outerProfile.x,1e-5),0.0,width);
+ for (int i=0;i<3;i++) {
+  float cr=max(r+taper*opticalDepth,0.0);
+  vec2 c=glassCornerProfile(delta,cr,k);
+  float derivative=(c.x+delta*(1.0-c.y))/max(cr,1e-6);
+  opticalDepth=clamp(opticalDepth+(e-c.x-opticalDepth)/max(1.0+taper*derivative,1e-4),0.0,width);
  }
+ float cr=max(r+taper*opticalDepth,0.0);
+ float nearest=glassCornerProfile(delta,cr,k).y;
  vec2 n=side.x<side.y?vec2(nearest,1.0-nearest):vec2(1.0-nearest,nearest);
- n=normalize(n)*sign(p);
- if (blend<1.0) {
-  n=mix(glassBevelNormal(p,halfSize,r,power,width),n,blend);
-  n/=max(length(n),1e-6);
-  opticalDepth=mix(depth,opticalDepth,blend);
- }
- return vec3(n,opticalDepth);
+ n*=sign(p);
+ n/=max(length(n),1e-6);
+ return vec4(n,opticalDepth,cr);
 }
 
 vec3 glassSurfaceNormal(vec2 outward,float depth,float bevel) {
@@ -90,9 +82,16 @@ vec3 glassSurfaceNormal(vec2 outward,float depth,float bevel) {
  return vec3(outward*rise,sqrt(max(1.0-rise*rise,0.0)));
 }
 
-vec2 glassBend(vec3 normal,float indexOfRefraction) {
- vec3 ray=refract(vec3(0.0,0.0,-1.0),normal,1.0/indexOfRefraction);
- return ray.xy/max(-ray.z,0.35);
+vec2 glassBend(vec4 optical,vec2 local,vec2 halfSize,float power,float bevel,float refraction,float indexOfRefraction,vec2 magnification) {
+ if (bevel<=1e-5) return magnification;
+ float strength=min(refraction*sqrt(max(indexOfRefraction*indexOfRefraction-1.0,0.0)),bevel*0.55);
+ vec2 side=halfSize-abs(local);
+ float delta=abs(side.x-side.y);
+ float cornerStrength=min(strength,optical.w*0.72/max(power-1.0,1.0));
+ float corner=1.0-smoothstep(optical.w,optical.w+max(max(2.0*strength,bevel*0.5),1e-4),delta);
+ float shoulder=1.0-clamp(optical.z/bevel,0.0,1.0);
+ float slope=mix(pow(shoulder,1.30),1.0-smoothstep(0.0,bevel,optical.z),corner);
+ return mix(magnification,-optical.xy*mix(strength,cornerStrength,corner),slope);
 }
 
 vec3 glassAdapt(vec3 color,float strength,float mode) {

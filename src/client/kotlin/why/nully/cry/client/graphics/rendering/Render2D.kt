@@ -1,6 +1,7 @@
 package why.nully.cry.client.graphics.rendering
 
 import com.mojang.blaze3d.pipeline.RenderTarget
+import why.nully.cry.client.appkit.activity.media.MediaArtwork
 import why.nully.cry.client.graphics.composition.ClipRect
 import why.nully.cry.client.graphics.materials.GlassDraw
 import why.nully.cry.client.graphics.materials.GlassMaterial
@@ -9,10 +10,15 @@ import why.nully.cry.client.graphics.materials.GlassSettings
 import why.nully.cry.client.graphics.rendering.effects.GenieDraw
 import why.nully.cry.client.graphics.rendering.effects.GenieIsland
 import why.nully.cry.client.graphics.rendering.effects.GenieRenderer
+import why.nully.cry.client.graphics.rendering.effects.PresentationBlurRenderer
+import why.nully.cry.client.graphics.rendering.images.ArtworkBatch
+import why.nully.cry.client.graphics.rendering.images.ArtworkDraw
 import why.nully.cry.client.graphics.rendering.shapes.LiquidBatch
 import why.nully.cry.client.graphics.rendering.shapes.LiquidDraw
 import why.nully.cry.client.graphics.rendering.shapes.ShapeBatch
 import why.nully.cry.client.graphics.rendering.shapes.ShapeDraw
+import why.nully.cry.client.graphics.rendering.shapes.StrokeBatch
+import why.nully.cry.client.graphics.rendering.shapes.StrokeDraw
 import why.nully.cry.client.graphics.rendering.text.MsdfBatch
 import why.nully.cry.client.graphics.rendering.text.MsdfFace
 import why.nully.cry.client.graphics.rendering.text.TextRun
@@ -23,10 +29,13 @@ import kotlin.math.sin
 class Render2D internal constructor(val width:Float,val height:Float,val scale:Float) {
  private sealed interface Command
  private class Solids(val clip:ClipRect?,val items:MutableList<ShapeDraw>):Command
+ private class Strokes(val clip:ClipRect?,val items:MutableList<StrokeDraw>):Command
+ private class Artwork(val clip:ClipRect?,val item:ArtworkDraw):Command
  private class Glass(val clip:ClipRect?,val item:GlassDraw):Command
  private class Liquids(val clip:ClipRect?,val items:MutableList<LiquidDraw>):Command
  private class Genie(val clip:ClipRect?,val item:GenieDraw,val contents:List<Command>,val glass:Boolean):Command
 
+ private class PresentationBlur(val clip:ClipRect,val step:Float,val contents:List<Command>,val glass:Boolean):Command
  private class Text(val clip:ClipRect?,val face:MsdfFace,val runs:MutableList<TextRun>):Command
 
  private val owner=Thread.currentThread()
@@ -36,7 +45,7 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
  private var bounds:ClipRect?=null
  private val commands=ArrayList<Command>(4)
  private var hasGlass=false
- private var inGenie=false
+ private var inCapture=false
 
  fun rect(x:Float,y:Float,width:Float,height:Float,color:Int) {
   shape(ShapeDraw(x,y,width,height,topLeft=color))
@@ -64,6 +73,32 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
 
  fun circle(cx:Float,cy:Float,radius:Float,color:Int) {
   roundedRect(cx-radius,cy-radius,radius*2f,radius*2f,radius,color)
+ }
+
+ fun line(x1:Float,y1:Float,x2:Float,y2:Float,width:Float,color:Int) {
+  ensureOpen()
+  analyticStroke(StrokeDraw.line(dx+x1,dy+y1,dx+x2,dy+y2,width,color))
+ }
+
+ fun arc(cx:Float,cy:Float,radius:Float,width:Float,startAngle:Float,sweep:Float,color:Int) {
+  ensureOpen()
+  analyticStroke(StrokeDraw.arc(dx+cx,dy+cy,radius,width,startAngle,sweep,color))
+ }
+
+ private fun analyticStroke(item:StrokeDraw?) {
+  if (item==null) return
+  val px=if (scale.isFinite() && scale>0f) 1f/scale else 1f
+  if (!visible(item.x-px,item.y-px,item.width+2f*px,item.height+2f*px)) return
+  val last=commands.lastOrNull()
+  if (last is Strokes && last.clip==bounds) last.items.add(item)
+  else commands.add(Strokes(bounds,arrayListOf(item)))
+ }
+
+ fun artwork(image:MediaArtwork,x:Float,y:Float,width:Float,height:Float,radius:Float,alpha:Float=1f) {
+  ensureOpen()
+  val item=ArtworkDraw.create(image,dx+x,dy+y,width,height,radius,alpha) ?: return
+  val px=if (scale.isFinite() && scale>0f) 1f/scale else 1f
+  if (visible(item.x-px,item.y-px,item.width+2f*px,item.height+2f*px)) commands.add(Artwork(bounds,item))
  }
 
  fun shape(item:ShapeDraw) {
@@ -142,7 +177,7 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
   targetWidth:Float=18f,targetHeight:Float=6f,power:Float=4f,shadowSigma:Float=0f,shadowOffset:Float=0f,
   shadowColor:Int=0x8c000000.toInt(),islands:List<GenieIsland> = emptyList(),draw:Render2D.()->Unit) {
   ensureOpen()
-  check(!inGenie) { "Nested Genie captures are not supported" }
+  check(!inCapture) { "Nested captures are not supported" }
   if (!progress.isFinite() || progress<=0f) { draw();return }
   if (progress>=1f) return
   if (width<=0f || height<=0f || targetWidth<=0f || targetHeight<=0f ||
@@ -154,10 +189,25 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
   val item=GenieDraw(dx+x,dy+y,width,height,radius.coerceIn(0f,minOf(width,height)*0.5f),power.coerceIn(2f,8f),
    dx+targetX,dy+targetY,targetWidth,targetHeight,progress,shadowSigma.coerceIn(0f,128f),shadowOffset.coerceIn(-128f,128f),shadowColor,islands.toList())
   val child=Render2D(this.width,this.height,scale)
-  child.dx=dx;child.dy=dy;child.bounds=bounds;child.inGenie=true
+  child.dx=dx;child.dy=dy;child.bounds=bounds;child.inCapture=true
   try {
    child.draw()
    if (child.commands.isNotEmpty()) commands.add(Genie(bounds,item,child.commands.toList(),child.hasGlass))
+  } finally { child.finish() }
+ }
+
+ fun presentationBlur(x:Float,y:Float,width:Float,height:Float,step:Float,draw:Render2D.()->Unit) {
+  ensureOpen()
+  check(!inCapture) { "Nested captures are not supported" }
+  if (!step.isFinite() || step<=0f || width<=0f || height<=0f || !listOf(x,y,width,height).all(Float::isFinite)) { draw();return }
+  val area=ClipRect(dx+x,dy+y,dx+x+width,dy+y+height)
+   .intersect(bounds ?: ClipRect(0f,0f,this.width,this.height))
+  if (area.empty) return
+  val child=Render2D(this.width,this.height,scale)
+  child.dx=dx;child.dy=dy;child.bounds=bounds;child.inCapture=true
+  try {
+   child.draw()
+   if (child.commands.isNotEmpty()) commands.add(PresentationBlur(area,step.coerceAtMost(12f),child.commands.toList(),child.hasGlass))
   } finally { child.finish() }
  }
 
@@ -194,8 +244,15 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
    for ((index,command) in queued.withIndex()) when (command) {
     is Liquids -> LiquidBatch.draw(target,width,height,command.items,command.clip)
     is Solids -> ShapeBatch.draw(target,width,height,command.items,command.clip)
+    is Strokes -> StrokeBatch.draw(target,width,height,command.items,command.clip)
+    is Artwork -> ArtworkBatch.draw(target,width,height,command.item,command.clip)
     is Text -> MsdfBatch.draw(target,width,height,command.face,command.runs,command.clip)
     is Glass -> GlassRenderer.draw(target,width,height,command.item,command.clip)
+    is PresentationBlur -> {
+     if (active) { GlassRenderer.endFrame();active=false }
+     PresentationBlurRenderer.draw(target,width,height,command.clip,command.step) { image -> renderCommands(image,command.contents,command.glass) }
+     if (glass && queued.subList(index+1,queued.size).any { it is Glass }) { GlassRenderer.beginFrame(target);active=true }
+    }
     is Genie -> {
      if (active) { GlassRenderer.endFrame();active=false }
      GenieRenderer.draw(target,width,height,command.item,command.clip) { image -> renderCommands(image,command.contents,command.glass) }

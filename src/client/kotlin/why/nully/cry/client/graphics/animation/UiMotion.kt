@@ -25,18 +25,53 @@ class MotionClock {
  fun reset() { running=false }
 }
 
-class MotionSpring(initial:Float=0f,response:Float=0.25f,damping:Float=1f) {
+class MotionCaretBlink {
+ private var epoch=0L
+ private var last=0L
+ private var focused=false
+
+ fun sample(now:Long,active:Boolean,changed:Boolean=false,reduced:Boolean=UiMotion.reduced):Float {
+  if (!active) {
+   focused=false
+   return 0f
+  }
+  if (!focused || changed || now<last) epoch=now
+  focused=true
+  last=now
+  if (reduced) return 1f
+  val t=(now-epoch).coerceAtLeast(0L)%1_120_000_000L
+  return when {
+   t<380_000_000L -> 1f
+   t<580_000_000L -> 1f-smooth((t-380_000_000L)/200_000_000f)
+   t<720_000_000L -> 0f
+   t<920_000_000L -> smooth((t-720_000_000L)/200_000_000f)
+   else -> 1f
+  }
+ }
+
+ private fun smooth(t:Float)=t*t*(3f-2f*t)
+}
+
+enum class MotionSpringStyle(val bounce:Float) {
+ smooth(0f),snappy(0.25f),bouncy(0.38f)
+}
+
+class MotionSpring @JvmOverloads constructor(initial:Float=0f,response:Float=0.25f,damping:Float=1f,
+ private val settleDistance:Float=1e-5f,private val settleSpeed:Float=1e-5f) {
  init {
   require(initial.isFinite() && response.isFinite() && response>0f)
-  require(damping>0f && damping<=1f)
+  require(damping.isFinite() && damping>0f)
+  require(settleDistance.isFinite() && settleDistance>0f && settleSpeed.isFinite() && settleSpeed>0f)
  }
 
  private val rate=2.0*PI/response
  private val loss=rate*damping
- private val frequency=rate*sqrt(1.0-damping.toDouble()*damping)
+ private val frequency=rate*sqrt(abs(1.0-damping.toDouble()*damping))
+ private val overdamped=damping>1f
  private var position=initial.toDouble()
  private var velocity=0.0
  val value:Float get()=position.toFloat()
+ val speed:Float get()=velocity.toFloat()
  val progress:Float get()=value.coerceIn(0f,1f)
  var settled=true
   private set
@@ -56,13 +91,34 @@ class MotionSpring(initial:Float=0f,response:Float=0.25f,damping:Float=1f) {
   settled=false
   if (dt==0f) return value
   val time=dt.toDouble()
-  val decay=exp(-loss*time)
-  val c=if (frequency==0.0) 1.0 else cos(frequency*time)
-  val s=if (frequency==0.0) time else sin(frequency*time)/frequency
-  position=target+decay*(offset*c+(velocity+loss*offset)*s)
-  velocity=decay*(velocity*c-(loss*velocity+rate*rate*offset)*s)
-  if (abs(position-target)<1e-5 && abs(velocity)<1e-5) return snap(target)
+  if (overdamped) {
+   val slow=-rate*rate/(loss+frequency)
+   val fast=-(loss+frequency)
+   val first=(velocity-fast*offset)/(slow-fast)
+   val second=offset-first
+   val x=first*exp(slow*time)
+   val y=second*exp(fast*time)
+   position=target+x+y
+   velocity=slow*x+fast*y
+  } else {
+   val decay=exp(-loss*time)
+   val c=if (frequency==0.0) 1.0 else cos(frequency*time)
+   val s=if (frequency==0.0) time else sin(frequency*time)/frequency
+   position=target+decay*(offset*c+(velocity+loss*offset)*s)
+   velocity=decay*(velocity*c-(loss*velocity+rate*rate*offset)*s)
+  }
+  if (abs(position-target)<settleDistance && abs(velocity)<settleSpeed) return snap(target)
   return value
+ }
+
+ companion object {
+  fun withDuration(initial:Float,duration:Float=0.25f,bounce:Float=0f,settleDistance:Float=1e-5f,settleSpeed:Float=1e-5f):MotionSpring {
+   require(bounce.isFinite() && bounce>=-1f && bounce<0.9f)
+   return MotionSpring(initial,duration,1f-bounce,settleDistance,settleSpeed)
+  }
+
+  fun preset(initial:Float,style:MotionSpringStyle,duration:Float=0.25f,settleDistance:Float=1e-5f,settleSpeed:Float=1e-5f)=
+   withDuration(initial,duration,style.bounce,settleDistance,settleSpeed)
  }
 }
 

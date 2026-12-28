@@ -12,6 +12,7 @@ import java.util.Locale
 class FunctionBindings {
  private val entries=LinkedHashMap<Function,Binding>()
  private var registered=false
+ private var islandExpansion:KeyMapping?=null
 
  internal fun register(functions:List<Function>) {
   if (registered) return
@@ -23,8 +24,11 @@ class FunctionBindings {
    KeyMappingHelper.registerKeyMapping(binding,KeyMappingContext.IN_GAME)
    entries[fn]=binding
   }
+  islandExpansion=KeyMappingHelper.registerKeyMapping(KeyMapping("key.aperture.island_expand",InputConstants.KEY_F9,category),KeyMappingContext.IN_GAME)
   registered=true
  }
+
+ fun islandExpanded():Boolean=islandExpansion?.isDown==true
 
  operator fun get(fn:Function):InputConstants.Key=KeyMappingHelper.getBoundKeyOf(entries.getValue(fn))
 
@@ -42,6 +46,7 @@ class FunctionBindings {
  internal fun tick() {
   val client=Minecraft.getInstance()
   val active=client.isWindowActive && client.level!=null && client.gui.screen()==null && client.gui.overlay()==null
+  islandExpansion?.let { while (it.consumeClick()) {} }
   for ((fn,binding) in entries) {
    val count=binding.takePresses()
    if (active && !binding.isUnbound) repeat(count) { fn.toggle() }

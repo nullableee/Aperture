@@ -5,11 +5,15 @@ import net.minecraft.network.chat.Component
 import why.nully.cry.client.appkit.controls.ClickSymbols
 import why.nully.cry.client.appkit.controls.SpotlightSymbols
 import why.nully.cry.client.appkit.spotlight.SpotlightMode
+import why.nully.cry.client.appkit.spotlight.SpotlightViewOption
 import why.nully.cry.client.appkit.spotlight.SpotlightUtilities
+import why.nully.cry.client.appkit.spotlight.SpotlightIndex
+import why.nully.cry.client.appkit.spotlight.SpotlightInline
 import why.nully.cry.client.appkit.layout.PanelRect
 import why.nully.cry.client.appkit.layout.SettingsWindow
 import why.nully.cry.client.core.functions.Category
 import why.nully.cry.client.core.functions.Function
+import why.nully.cry.client.graphics.animation.MotionCaretBlink
 import why.nully.cry.client.graphics.animation.MotionClock
 import why.nully.cry.client.graphics.animation.MotionEase
 import why.nully.cry.client.graphics.animation.MotionSpring
@@ -26,6 +30,7 @@ class ClickGuiView {
  private data class Item(val function:Function,val name:String,val detail:String,val key:String,val category:String)
  private data class Ranked(val item:Item,val score:Int)
  private data class Group(val title:String,val rect:PanelRect)
+ private data class InlineOffer(val query:String,val suffix:String,val target:ClickTarget)
  internal data class WindowBounds(val x:Float,val y:Float,val width:Float,val height:Float,val radius:Float,val shadowSigma:Float,val shadowOffset:Float) {
   fun contains(px:Float,py:Float):Boolean {
    if (px<x || px>=x+width || py<y || py>=y+height) return false
@@ -38,12 +43,15 @@ class ClickGuiView {
  private val details=SettingsModal()
  private val clock=MotionClock()
  private val open=MotionTween(0f,0.22f,MotionEase.outCubic)
+ private val widthMotion=MotionSpring(SettingsWindow.baseWidth,0.24f,1f)
  private val heightMotion=MotionSpring(0f,0.24f,1f)
  private val selectionMotion=MotionSpring(0f,0.21f,1f)
  private val scrollSpring=MotionSpring(0f,0.19f)
  private val hovers=HashMap<ClickTarget,MotionTween>()
  private val toggles=HashMap<Function,MotionSpring>()
  @Volatile private var layer:ClickGuiFrame?=null
+ @Volatile private var menuLayer:ClickGuiFrame?=null
+ private var menuBounds:PanelRect?=null
  @Volatile internal var windowBounds:WindowBounds?=null
   private set
  private var presentationActive=false
@@ -56,6 +64,13 @@ class ClickGuiView {
  private var compactRects=emptyList<PanelRect>()
  private var lastMode=SpotlightMode.search
  private var lastQuery=""
+ private val caretBlink=MotionCaretBlink()
+ private var caretBlinkQuery=""
+ private var caretBlinkMode=SpotlightMode.search
+ private var caretBlinkIndex=0
+ private var caretBlinkSelection=0
+ private var lastViewOption=SpotlightViewOption.detailed
+ private var inlineOffer:InlineOffer?=null
  var gridColumns=1
   private set
  var utilityResults:List<SpotlightUtilities.Entry> = emptyList()
@@ -79,13 +94,19 @@ class ClickGuiView {
   matchedItems(functions,bindings,query).map { it.function }
 
  fun matching(functions:List<Function>,bindings:Map<Function,String>,query:String,mode:SpotlightMode):List<Function> =
-  matchedItems(functions,bindings,query,mode).map { it.function }
+  matching(functions,bindings,query,mode,null)
 
- private fun matchedItems(functions:List<Function>,bindings:Map<Function,String>,query:String,mode:SpotlightMode=SpotlightMode.settings):List<Item> {
-  if (mode==SpotlightMode.actions || mode==SpotlightMode.history || (mode==SpotlightMode.search && query.isBlank())) return emptyList()
+ fun matching(functions:List<Function>,bindings:Map<Function,String>,query:String,mode:SpotlightMode,category:Category?):List<Function> =
+  matching(functions,bindings,query,mode,category,SpotlightViewOption.default(mode))
+
+ fun matching(functions:List<Function>,bindings:Map<Function,String>,query:String,mode:SpotlightMode,category:Category?,viewOption:SpotlightViewOption):List<Function> =
+  matchedItems(functions,bindings,query,mode,category,viewOption).map { it.function }
+
+ private fun matchedItems(functions:List<Function>,bindings:Map<Function,String>,query:String,mode:SpotlightMode=SpotlightMode.settings,category:Category?=null,viewOption:SpotlightViewOption=SpotlightViewOption.default(mode)):List<Item> {
+  if (mode==SpotlightMode.actions || mode==SpotlightMode.history || (mode==SpotlightMode.search && (query.isBlank() || SpotlightIndex.isCommand(query)))) return emptyList()
   val term=normalized(query).trim()
   val words=term.split(whitespace).filter(String::isNotBlank)
-  val entries=functions.asSequence().filter { it.id!="clickgui" }.map { fn ->
+  val entries=functions.asSequence().filter { it.id!="clickgui" && (mode!=SpotlightMode.modules || category==null || it.category==category) && (mode!=SpotlightMode.settings || viewOption!=SpotlightViewOption.enabled || it.enabled) }.map { fn ->
    Item(fn,name(fn),tr(slug(fn)+".description",fn.description.ifBlank { title(fn.category) }),
     bindings[fn]?.takeIf(String::isNotBlank) ?: tr("unbound","None"),title(fn.category))
   }
@@ -121,30 +142,46 @@ class ClickGuiView {
  fun frame(width:Int,height:Int,pointerX:Float,pointerY:Float,state:ClickGuiState,now:Long=System.nanoTime()) {
   val dt=clock.tick(now).coerceAtMost(0.10f)
   presentationActive=state.presentationActive
+  inlineOffer=null
   val explicit=state.presentationVisibility?.takeIf(Float::isFinite)?.coerceIn(0f,1f)
   val visibility=if (explicit!=null) open.snap(explicit) else open.step(if (state.closing) 0f else 1f,dt)
   closed=state.closing && open.settled && visibility<=0f
   details.frame(width,height,pointerX,pointerY,state,now)
   if (width<=12 || height<=12) {
-   layer=null;windowBounds=null;baseTargets=emptyList();resultRows=emptyMap();utilityRows=emptyMap();results=emptyList();utilityResults=emptyList();maxScroll=0f;return
+   layer=null;menuLayer=null;menuBounds=null;windowBounds=null;baseTargets=emptyList();resultRows=emptyMap();utilityRows=emptyMap();results=emptyList();utilityResults=emptyList();maxScroll=0f;return
   }
   val mode=state.mode
   val query=state.query
   val idle=mode==SpotlightMode.search && query.isBlank()
-  val grid=mode==SpotlightMode.modules
+  val modules=mode==SpotlightMode.modules
+  val grid=modules && state.viewOption==SpotlightViewOption.grid
+  val compactRows=(mode==SpotlightMode.search || mode==SpotlightMode.actions) && state.viewOption==SpotlightViewOption.compact
   gridColumns=if (grid) SettingsWindow.columns else 1
-  val items=matchedItems(state.functions,state.bindings,query,mode)
-  val utilities=SpotlightUtilities.entries(mode,query,Minecraft.getInstance()?.languageManager?.selected=="ru_ru")
+  val items=matchedItems(state.functions,state.bindings,query,mode,state.moduleCategory,state.viewOption)
+  val indexHits=SpotlightIndex.entries(state.functions,state.quickKeys,mode,query,state.viewOption)
+  val indexed=indexHits.map { it.entry }
+  val ordinary=if (SpotlightIndex.isCommand(query) && (mode==SpotlightMode.search || mode==SpotlightMode.actions)) emptyList()
+   else SpotlightUtilities.entries(mode,query,Minecraft.getInstance()?.languageManager?.selected=="ru_ru",state.viewOption)
+  val utilities=indexed+ordinary
   val matches=items.map { it.function }
-  val changed=matches!=results || utilities.map { it.id }!=utilityResults.map { it.id } || mode!=lastMode || query!=lastQuery
+  val explicitUtility=utilities.firstOrNull { it.id==state.selectedUtility }
+  val explicitModule=items.firstOrNull { it.function===state.selectedResult }
+  val selectedEntry=explicitModule ?: if (explicitUtility==null && indexed.isEmpty()) items.firstOrNull() else null
+  val selectedUtility=explicitUtility ?: if (selectedEntry==null) utilities.firstOrNull() else null
+  val selectedFn=selectedEntry?.function
+  val selectedId=selectedUtility?.id
+  val changed=matches!=results || utilities.map { it.id }!=utilityResults.map { it.id } || mode!=lastMode || query!=lastQuery || state.viewOption!=lastViewOption
   results=matches
   utilityResults=utilities
-  lastMode=mode;lastQuery=query
+  lastMode=mode;lastQuery=query;lastViewOption=state.viewOption
   if (changed) hovers.keys.removeIf { target -> target is ClickTarget.Utility && utilities.none { it.id==target.id } }
-  val rowHeight=SettingsWindow.rowHeight
-  val bodyWidth=400f
-  val bodyX=10f
-  val bodyTop=SettingsWindow.bodyTop
+  val rowHeight=if (compactRows) 26f else SettingsWindow.rowHeight
+  val targetWidth=if (grid) SettingsWindow.gridWidth else SettingsWindow.baseWidth
+  if (!ready) widthMotion.snap(targetWidth)
+  val panelWidth=widthMotion.step(targetWidth,dt).coerceIn(SettingsWindow.baseWidth,SettingsWindow.gridWidth)
+  val bodyX=13f
+  val bodyWidth=panelWidth-bodyX*2f
+  val bodyTop=if (modules) SettingsWindow.gridBodyTop else SettingsWindow.bodyTop
   val groups=ArrayList<Group>()
   val moduleRects=LinkedHashMap<Function,PanelRect>()
   val utilityRects=LinkedHashMap<String,PanelRect>()
@@ -155,14 +192,19 @@ class ClickGuiView {
   }
   if (grid) {
    val cellWidth=bodyWidth/SettingsWindow.columns
-   for ((category,list) in items.groupBy { it.function.category }) {
-    group(title(category))
-    for ((i,entry) in list.withIndex()) {
-     moduleRects[entry.function]=PanelRect(bodyX+(i%SettingsWindow.columns)*cellWidth,cursor+(i/SettingsWindow.columns)*SettingsWindow.gridHeight,cellWidth,SettingsWindow.gridHeight)
-    }
-    cursor+=((list.size+SettingsWindow.columns-1)/SettingsWindow.columns)*SettingsWindow.gridHeight
+   for ((i,entry) in items.withIndex()) {
+    moduleRects[entry.function]=PanelRect(bodyX+(i%SettingsWindow.columns)*cellWidth,cursor+(i/SettingsWindow.columns)*SettingsWindow.gridHeight,cellWidth,SettingsWindow.gridHeight)
    }
+   cursor+=((items.size+SettingsWindow.columns-1)/SettingsWindow.columns)*SettingsWindow.gridHeight
   } else {
+   if (indexed.isNotEmpty()) {
+    group(if (indexed.first().id.startsWith("index.setting:")) tr("spotlight.index.settings","Module settings") else tr("spotlight.index.quickKeys","Quick Keys"))
+    for (entry in indexed) {
+     utilityRects[entry.id]=PanelRect(bodyX,cursor,bodyWidth,rowHeight)
+     cursor+=rowHeight
+    }
+    if (items.isNotEmpty() || ordinary.isNotEmpty()) cursor+=3f
+   }
    if (items.isNotEmpty()) {
     group(if (mode==SpotlightMode.settings) tr("spotlight.settings","Module Settings") else tr("spotlight.modules","Modules"))
     for (entry in items) {
@@ -170,10 +212,10 @@ class ClickGuiView {
      cursor+=rowHeight
     }
    }
-   if (utilities.isNotEmpty()) {
+   if (ordinary.isNotEmpty()) {
     if (items.isNotEmpty()) cursor+=3f
     group(if (mode==SpotlightMode.history) tr("spotlight.history","Recent Searches") else tr("spotlight.actions","Quick Actions"))
-    for (entry in utilities) {
+    for (entry in ordinary) {
      utilityRects[entry.id]=PanelRect(bodyX,cursor,bodyWidth,rowHeight)
      cursor+=rowHeight
     }
@@ -182,14 +224,15 @@ class ClickGuiView {
   resultRows=moduleRects
   utilityRows=utilityRects
   val total=(cursor-bodyTop).coerceAtLeast(rowHeight)
-  val desiredHeight=if (idle) SettingsWindow.headerHeight else SettingsWindow.contentHeight(total)
-  val maxHeight=SettingsWindow.maxPanelHeight
+  val desiredHeight=if (idle) SettingsWindow.headerHeight else SettingsWindow.contentHeight(total,modules)
+  val maxHeight=SettingsWindow.maxGridHeight
   if (!ready) heightMotion.snap(desiredHeight)
   if (changed || !ready) scrollSpring.snap(0f)
   ready=true
   val h=heightMotion.step(desiredHeight,dt).coerceIn(SettingsWindow.headerHeight,maxHeight)
   val expansion=((h-SettingsWindow.headerHeight)/34f).coerceIn(0f,1f)
-  val layout=SettingsWindow(width,height,visibility,h,maxHeight)
+  val scaleProgress=state.presentationScaleProgress?.takeIf(Float::isFinite)?.coerceIn(-0.15f,1.15f) ?: visibility
+  val layout=SettingsWindow(width,height,scaleProgress,h,maxHeight,panelWidth,modules)
   val f=ClickGuiFrame(layout.ox,layout.oy,layout.scale,visibility,optical=true)
   val radius=min(layout.radius,h*0.5f)
   windowBounds=WindowBounds(f.ox,f.oy,layout.w*f.scale,h*f.scale,radius*f.scale,layout.shadowSigma*f.scale,layout.shadowOffset*f.scale)
@@ -212,23 +255,50 @@ class ClickGuiView {
   compactSurface=h<=SettingsWindow.headerHeight+0.5f
   compactRects=listOf(layout.search)+layout.modeButtons
   if (!compactSurface) {
-   f.shadow(PanelRect(0f,layout.shadowOffset,w,h),radius,layout.shadowSigma,0x58000000)
+   f.shadow(PanelRect(0f,layout.shadowOffset,w,h),radius,layout.shadowSigma,0x38000000)
    f.glass(panel,radius,paletteGlass)
-   f.stroke(panel,radius,0.38f,0x36ffffff)
+   f.stroke(panel,radius,0.55f,0x56ffffff)
   }
   if (compactSurface) for (r in compactRects) {
    val rad=r.h*0.5f
-   f.shadow(PanelRect(r.x,r.y+2f,r.w,r.h),rad,3.4f,0x48000000)
+   f.shadow(PanelRect(r.x,r.y+1.5f,r.w,r.h),rad,2.4f,0x35000000)
    f.glass(r,rad,pillGlass)
-   f.stroke(r,rad,0.40f,0x46ffffff)
+   f.stroke(r,rad,0.55f,0x58ffffff)
   }
 
-  val field=layout.search
+  val field=if (compactSurface) layout.search else layout.header
   val fieldHover=over(ClickTarget.Search,field)
-  val editX=field.x+31f
+  val editX=field.x+39f
   val editY=field.y+field.h*0.5f
-  val editWidth=field.right-editX-if (query.isEmpty()) 9f else 26f
-  SpotlightSymbols.draw(f,field.x+12f,editY-7f,14f,if (mode==SpotlightMode.search) "search" else mode.name,blend(subdued,ink,fieldHover))
+  val trailing=if (compactSurface) 0f else 31f
+  val available=field.right-editX-trailing-if (query.isEmpty()) 8f else 24f
+  val suggestion=if (query.isBlank() || state.modeMenuOpen || details.active) null else when {
+   selectedEntry!=null -> SpotlightInline.module(selectedEntry.name)
+   selectedUtility!=null -> SpotlightInline.utility(selectedUtility,indexHits.firstOrNull { it.entry.id==selectedUtility.id }?.action,mode)
+   else -> null
+  }
+  val suffix=if (state.searchFocused) SpotlightInline.suffix(query,state.caret,state.selection,suggestion) else null
+  val typedWidth=f.width(query,1.74f)
+  val completedWidth=typedWidth+(suffix?.let { f.width(it,1.74f) } ?: 0f)
+  val actionText=suggestion?.let { "— "+it.action }
+  val chipWidth=if (actionText==null) 0f else (f.width(actionText,1.04f)+31f).coerceIn(58f,142f)
+  val chip=if (actionText!=null && typedWidth+chipWidth+8f<=available) {
+   val left=editX+min(completedWidth+7f,available-chipWidth)
+   PanelRect(left,editY-10f,chipWidth,20f)
+  } else null
+  val editWidth=if (chip==null) available else chip.x-editX-5f
+  val shownSuffix=suffix?.takeIf { typedWidth+max(2f,f.width(String(Character.toChars(it.codePointAt(0))),1.74f))<=editWidth }
+  if (chip!=null && actionText!=null && suggestion!=null) {
+   f.fill(chip,9f,0x1bffffff)
+   f.label(actionText,chip.x+8f,editY,1.04f,chip.w-29f,subdued,lineCenter=true)
+   val icon=PanelRect(chip.right-20f,editY-8f,16f,16f)
+   val tint=selectedFn?.let { moduleColors[it.category.ordinal] } ?: utilityColor(suggestion.icon)
+   f.gradient(icon,4f,blend(tint,ink,0.12f),blend(tint,0xff1d1d21.toInt(),0.24f))
+   f.stroke(icon,4f,0.35f,0x30ffffff)
+   if (selectedFn!=null) ClickSymbols.section(f,icon.x+3.5f,icon.y+3.5f,selectedFn.category,ink,9f)
+   else SpotlightSymbols.draw(f,icon.x+3.5f,icon.y+3.5f,9f,suggestion.icon,ink)
+  }
+  SpotlightSymbols.draw(f,field.x+13.5f,editY-8f,16f,if (mode==SpotlightMode.search) "search" else mode.name,blend(subdued,ink,fieldHover))
   val placeholder=when (mode) {
    SpotlightMode.search -> tr("spotlight.search","Spotlight Search")
    SpotlightMode.modules -> tr("spotlight.modules","Modules")
@@ -236,17 +306,26 @@ class ClickGuiView {
    SpotlightMode.actions -> tr("spotlight.actions","Quick Actions")
    SpotlightMode.history -> tr("spotlight.history","Recent Searches")
   }
-  if (query.isEmpty()) f.label(placeholder,editX,editY,1.30f,editWidth,subdued,lineCenter=true,weight=MsdfWeight.light)
+  if (query.isEmpty()) f.label(placeholder,editX,editY,1.74f,editWidth,subdued,lineCenter=true,weight=MsdfWeight.regular)
+  val caretActive=interactive && state.searchFocused && !state.modeMenuOpen
+  val caretChanged=caretBlinkQuery!=query || caretBlinkMode!=mode || caretBlinkIndex!=state.caret || caretBlinkSelection!=state.selection
+  val caretOpacity=caretBlink.sample(now,caretActive,caretChanged)
+  caretBlinkQuery=query;caretBlinkMode=mode;caretBlinkIndex=state.caret;caretBlinkSelection=state.selection
   f.edit(query,editX,editY,editWidth,if (state.searchFocused) state.caret else 0,
-   if (state.searchFocused) state.selection else 0,interactive && state.searchFocused && (now/500_000_000L)%2L==0L,
-   size=1.30f,color=ink,caretColor=0xff9ecbff.toInt(),selectionColor=0x994576ad.toInt(),lineCenter=true)
-  action(ClickTarget.Search,field)
+   if (state.searchFocused) state.selection else 0,caretOpacity>0f,
+   size=1.74f,color=ink,caretColor=opacity(0xffededed.toInt(),caretOpacity),selectionColor=0x994576ad.toInt(),lineCenter=true)
+  if (shownSuffix!=null) {
+   f.complete(shownSuffix,0xff8f9095.toInt())
+   val target=selectedFn?.let { ClickTarget.Settings(it) } ?: selectedId?.let { ClickTarget.Utility(it) }
+   if (target!=null && !presentationActive) inlineOffer=InlineOffer(query,shownSuffix,target)
+  }
+  action(ClickTarget.Search,PanelRect(field.x,field.y,field.w-trailing,field.h))
   if (query.isNotEmpty()) {
-   val clear=PanelRect(field.right-25f,editY-11f,22f,22f)
+   val clear=PanelRect(field.right-trailing-25f,editY-11f,22f,22f)
    ClickSymbols.clearSearch(f,clear.x+4f,clear.y+4f,14f,blend(subdued,ink,over(ClickTarget.ClearSearch,clear)))
    focus(ClickTarget.ClearSearch,clear.inset(1f),9f);action(ClickTarget.ClearSearch,clear)
   }
-  for ((i,buttonMode) in browseModes.withIndex()) {
+  if (compactSurface) for ((i,buttonMode) in browseModes.withIndex()) {
    val r=layout.modeButtons[i]
    val target=ClickTarget.Mode(buttonMode)
    val hot=over(target,r)
@@ -254,9 +333,18 @@ class ClickGuiView {
    val tint=if (selected) 0xff9ccaff.toInt() else blend(subdued,ink,0.5f+0.5f*hot)
    if (selected) f.fill(r.inset(4f),r.h*0.5f-4f,0x443686df)
    else if (hot>0.005f) f.fill(r.inset(3f),r.h*0.5f-3f,opacity(0x33ffffff,hot))
-   SpotlightSymbols.draw(f,r.x+10f,r.y+10f,14f,buttonMode.name,tint)
+   val iconSize=16f
+   SpotlightSymbols.draw(f,r.x+(r.w-iconSize)*0.5f,r.y+(r.h-iconSize)*0.5f,iconSize,buttonMode.name,tint)
    focus(target,r.inset(3f),r.h*0.5f-3f)
    action(target,r)
+  }
+  if (!compactSurface) {
+   val menu=PanelRect(w-29f,editY-10f,20f,20f)
+   val hot=over(ClickTarget.ModeMenu,menu)
+   if (state.modeMenuOpen || hot>0.005f) f.fill(menu.inset(-1.5f),11.5f,opacity(0x24ffffff,if (state.modeMenuOpen) 1f else hot))
+   SpotlightSymbols.draw(f,menu.x+3f,menu.y+3f,14f,"more",subdued)
+   focus(ClickTarget.ModeMenu,menu,10f)
+   action(ClickTarget.ModeMenu,menu.inset(-2f))
   }
   val body=layout.body
   viewport=body
@@ -264,15 +352,29 @@ class ClickGuiView {
   desiredScroll=state.scroll.coerceIn(0f,maxScroll)
   offset=scrollSpring.step(desiredScroll,dt).coerceIn(0f,maxScroll)
   if (expansion>0.05f && h>SettingsWindow.bodyTop) {
-   f.fill(PanelRect(13f,38f,w-26f,0.45f),0f,hairline)
+   f.fill(PanelRect(13f,36.7f,w-26f,0.50f),0f,hairline)
+   if (modules && h>SettingsWindow.gridBodyTop) {
+    val filters=listOf(null)+Category.entries
+    val gap=5f
+    val cw=(bodyWidth-gap*(filters.size-1))/filters.size
+    for ((i,category) in filters.withIndex()) {
+     val target=if (category==null) ClickTarget.AllSections else ClickTarget.Section(category)
+     val pill=PanelRect(bodyX+i*(cw+gap),44f,cw,16f)
+     val selected=state.moduleCategory==category
+     val hot=over(target,pill)
+     f.fill(pill,5.5f,if (selected) 0x3cffffff else blend(0x19ffffff,0x32ffffff,hot))
+     val caption=category?.let(::title) ?: tr("spotlight.all","All")
+     f.label(caption,pill.x+3f,pill.y+pill.h*0.5f,0.86f,pill.w-6f,if (selected) ink else subdued,true,true,lineCenter=true)
+     focus(target,pill,5.5f);action(target,pill)
+    }
+    f.fill(PanelRect(bodyX,66f,bodyWidth,0.45f),0f,hairline)
+   }
    f.clip=body
    for (g in groups) {
     val r=g.rect.copy(y=g.rect.y-offset)
     if (!r.intersects(body)) continue
     f.label(g.title,r.x,r.y+r.h*0.5f,0.86f,r.w,subdued,true,lineCenter=true,weight=MsdfWeight.semibold)
    }
-   val selectedFn=state.selectedResult?.takeIf { it in moduleRects } ?: if (state.selectedUtility==null) matches.firstOrNull() else null
-   val selectedId=state.selectedUtility?.takeIf { it in utilityRects } ?: if (selectedFn==null) utilities.firstOrNull()?.id else null
    val selectedRect=selectedFn?.let(moduleRects::get) ?: selectedId?.let(utilityRects::get)
    if (!ready || changed) selectionMotion.snap(selectedRect?.y ?: bodyTop)
    val moving=selectionMotion.step(selectedRect?.y ?: bodyTop,dt)
@@ -280,6 +382,7 @@ class ClickGuiView {
     val r=selectedRect.copy(y=moving-offset).inset(0.75f)
     if (r.intersects(body)) f.gradient(r,7f,0xa12f71b8.toInt(),0x96225c9e.toInt())
    }
+   tabs+=indexed.map { ClickTarget.Utility(it.id) }
    for (entry in items) {
     val fn=entry.function
     val options=ClickTarget.Settings(fn)
@@ -295,22 +398,23 @@ class ClickGuiView {
     val chosen=selectedFn===fn
     if (grid) {
      val hit=r.inset(2.5f)
-     val tile=PanelRect(r.x+(r.w-37f)*0.5f,r.y+3f,37f,37f)
+     val tile=PanelRect(r.x+(r.w-40f)*0.5f,r.y+10f,40f,40f)
      val indicator=PanelRect(tile.right-12.8f,tile.bottom-12.8f,9f,9f)
      val indicatorHit=indicator.inset(-2f)
      val hot=over(options,hit,!indicatorHit.contains(mx,my))
-     f.shadow(PanelRect(tile.x,tile.y+1.6f,tile.w,tile.h),9.2f,2.4f,0x55000000)
-     f.gradient(tile,9.2f,blend(tint,0xffeeeeff.toInt(),0.18f),blend(tint,0xff15151d.toInt(),0.18f))
-     f.stroke(tile,9.2f,0.45f,0x42ffffff)
-     if (chosen || hot>0.005f) f.stroke(tile.inset(-1.5f),10.7f,0.75f,if (chosen) 0xa39ccaff.toInt() else opacity(0x55ffffff,hot))
-     ClickSymbols.section(f,tile.x+9f,tile.y+9f,fn.category,ink,19f)
+     val base=blend(tint,0xff929499.toInt(),0.65f)
+     f.shadow(PanelRect(tile.x,tile.y+1f,tile.w,tile.h),10f,1.6f,0x33000000)
+     f.gradient(tile,10f,blend(base,0xffdedee0.toInt(),0.28f),blend(base,0xff222325.toInt(),0.20f))
+     f.stroke(tile,10f,0.50f,0x50ffffff)
+     if (chosen || hot>0.005f) f.stroke(tile.inset(-1.4f),11.4f,0.65f,if (chosen) 0xa39ccaff.toInt() else opacity(0x55ffffff,hot))
+     ClickSymbols.section(f,tile.x+9f,tile.y+9f,fn.category,ink,22f)
      val mark=blend(0xff434854.toInt(),accent,on)
      f.fill(indicator,indicator.w*0.5f,blend(mark,ink,over(toggle,indicatorHit)*0.16f))
      f.stroke(indicator,indicator.w*0.5f,0.6f,0x8cffffff.toInt())
      if (on>0.05f) ClickSymbols.check(f,indicator.x+2.1f,indicator.y+2.1f,4.8f,opacity(ink,on))
-     f.label(entry.name,r.x+4f,r.y+47f,0.95f,r.w-8f,if (chosen) 0xffc7e2ff.toInt() else ink,true,true,lineCenter=true)
-     if (state.capturing===fn) f.label(tr("capture","Press a key"),r.x+3f,r.y+59f,0.68f,r.w-6f,subdued,false,true,lineCenter=true)
-     focus(options,tile.inset(-1.5f),10.7f);focus(toggle,indicatorHit,indicatorHit.w*0.5f)
+     f.label(entry.name,r.x+3f,r.y+58f,0.87f,r.w-6f,ink,true,true,lineCenter=true)
+     if (state.capturing===fn) f.label(tr("capture","Press a key"),r.x+3f,r.y+65f,0.68f,r.w-6f,subdued,false,true,lineCenter=true)
+     focus(options,tile.inset(-1.4f),11.4f);focus(toggle,indicatorHit,indicatorHit.w*0.5f)
      f.action(options,hit);f.action(toggle,indicatorHit)
     } else {
      val centerY=r.y+r.h*0.5f
@@ -330,10 +434,10 @@ class ClickGuiView {
      ClickSymbols.section(f,tile.x+4.5f,tile.y+4.5f,fn.category,ink,11f)
      val nameX=tile.right+8f
      val nameW=cap.x-nameX-7f
-     f.label(entry.name,nameX,centerY-5.3f,1.02f,nameW,ink,true,lineCenter=true)
+     f.label(entry.name,nameX,if (compactRows) centerY else centerY-5.3f,1.02f,nameW,ink,true,lineCenter=true)
      val description=entry.detail.trim().replace('\n',' ')
      val secondary=if (description==entry.category || description.isBlank()) entry.category else entry.category+"  /  "+description
-     f.label(secondary,nameX,centerY+6.6f,0.79f,nameW,if (chosen) 0xffe6eefb.toInt() else subdued,lineCenter=true)
+     if (!compactRows) f.label(secondary,nameX,centerY+6.6f,0.79f,nameW,if (chosen) 0xffe6eefb.toInt() else subdued,lineCenter=true)
      val bindHot=over(bind,bindHit)
      f.fill(cap,4.4f,if (capture) 0xff245583.toInt() else blend(0x42343b48,0x7d59687b,bindHot))
      f.stroke(cap,4.4f,0.4f,if (capture) focusRing else 0x38ffffff)
@@ -347,7 +451,7 @@ class ClickGuiView {
    }
    for (entry in utilities) {
     val target=ClickTarget.Utility(entry.id)
-    tabs+=target
+    if (entry !in indexed) tabs+=target
     val position=utilityRects[entry.id] ?: continue
     val r=position.copy(y=position.y-offset)
     if (!r.intersects(body)) continue
@@ -364,8 +468,8 @@ class ClickGuiView {
     val value=entry.value.orEmpty()
     val valueWidth=if (value.isBlank()) 0f else (f.width(value,1.08f,weight=MsdfWeight.medium)+8f).coerceIn(38f,150f)
     val nameW=r.right-nameX-23f-valueWidth
-    f.label(entry.title,nameX,cy-5.3f,1.02f,nameW,ink,true,lineCenter=true)
-    f.label(entry.detail,nameX,cy+6.6f,0.79f,nameW,if (chosen) 0xffe6eefb.toInt() else subdued,lineCenter=true)
+    f.label(entry.title,nameX,if (compactRows) cy else cy-5.3f,1.02f,nameW,ink,true,lineCenter=true)
+    if (!compactRows) f.label(entry.detail,nameX,cy+6.6f,0.79f,nameW,if (chosen) 0xffe6eefb.toInt() else subdued,lineCenter=true)
     if (valueWidth>0f) {
      val valueX=r.right-22f-valueWidth
      f.label(value,valueX,cy,1.08f,valueWidth,ink,true,true,lineCenter=true)
@@ -377,7 +481,7 @@ class ClickGuiView {
    if (items.isEmpty() && utilities.isEmpty() && !idle) {
     val center=body.y+body.h*0.5f
     f.label(if (mode==SpotlightMode.history && query.isBlank()) tr("spotlight.noHistory","No recent searches") else tr("noResults","No matches"),body.x+7f,center-5.5f,1.02f,body.w-14f,ink,true,true,lineCenter=true)
-    f.label(if (query.isBlank()) tr("spotlight.emptyHint","Results will appear here.") else tr("spotlight.searchHint","Try another name or an action."),body.x+7f,center+7.5f,0.80f,body.w-14f,subdued,false,true,lineCenter=true)
+    f.label(if (query.isBlank()) tr("spotlight.emptyHint","Results will appear here.") else if (mode==SpotlightMode.search) tr("spotlight.index.searchHint","Search modules, settings or /qk") else tr("spotlight.searchHint","Try another name or an action."),body.x+7f,center+7.5f,0.80f,body.w-14f,subdued,false,true,lineCenter=true)
    }
    f.clip=null
    if (maxScroll>0f && body.h>0f) {
@@ -389,10 +493,45 @@ class ClickGuiView {
     if (footer.y>=bodyTop) {
      f.fill(PanelRect(13f,footer.y-1f,w-26f,0.45f),0f,hairline)
      val feedback=state.feedback
-     val hint=if (!feedback.isNullOrBlank()) feedback else if (mode==SpotlightMode.actions || mode==SpotlightMode.history || items.isEmpty()) tr("spotlight.runHint","Enter: Run  /  Ctrl+1–4: Browse") else tr("spotlight.optionsHint","Enter: Settings  /  Ctrl+Enter: Toggle  /  Ctrl+1–4: Browse")
+     val hint=if (!feedback.isNullOrBlank()) feedback
+      else if (selectedId?.startsWith("index.setting:")==true) tr("spotlight.index.openHint","Enter: Open setting  /  Ctrl+Enter: Toggle module")
+      else if (selectedId?.startsWith("index.quick.toggle:")==true) tr("spotlight.index.toggleHint","Enter: Toggle module  /  Ctrl+1–4: Browse")
+      else if (selectedId?.startsWith("index.quick.")==true) tr("spotlight.index.keyHint","Enter: Select  /  /qk: Quick Keys")
+      else if (mode==SpotlightMode.history && selectedUtility!=null) tr("spotlight.preview.restoreHint","Enter: Restore search  /  Ctrl+1–4: Browse") else if (selectedUtility!=null || items.isEmpty()) tr("spotlight.runHint","Enter: Run  /  Ctrl+1–4: Browse") else tr("spotlight.optionsHint","Enter: Settings  /  Ctrl+Enter: Toggle  /  Ctrl+1–4: Browse")
      f.label(hint,footer.x,footer.y+footer.h*0.5f,0.78f,footer.w,if (!feedback.isNullOrBlank()) 0xffe6f4ff.toInt() else subdued,false,true,lineCenter=true)
     }
    }
+  }
+  menuLayer=null
+  menuBounds=null
+  if (!compactSurface && state.modeMenuOpen && !presentationActive) {
+   val m=ClickGuiFrame(f.ox,f.oy,f.scale,f.alpha,optical=true)
+   m.dimColor=0
+   val title=when (mode) {
+    SpotlightMode.modules,SpotlightMode.search,SpotlightMode.actions -> tr("spotlight.viewAs","Show contents as")
+    SpotlightMode.settings -> tr("spotlight.showModules","Show modules")
+    SpotlightMode.history -> tr("spotlight.historyOrder","Sort history")
+   }
+   val options=SpotlightViewOption.choices(mode)
+   val menuWidth=max(139f,m.width(title,0.86f,weight=MsdfWeight.semibold)+20f)
+   val menu=PanelRect(w-menuWidth-8f,33.5f,menuWidth,24f+options.size*20f)
+   m.shadow(PanelRect(menu.x,menu.y+2f,menu.w,menu.h),8f,3.8f,0x77000000)
+   m.fill(menu,8f,0xf52c2c2e.toInt())
+   m.stroke(menu,8f,0.5f,0x44ffffff)
+   m.label(title,menu.x+10f,menu.y+10.5f,0.86f,menu.w-20f,subdued,true,lineCenter=true,weight=MsdfWeight.semibold)
+   m.fill(PanelRect(menu.x+6f,menu.y+20f,menu.w-12f,0.45f),0f,hairline)
+   tabs.clear();tabs+=ClickTarget.ModeMenu
+   for ((i,option) in options.withIndex()) {
+    val r=PanelRect(menu.x+4f,menu.y+22f+i*20f,menu.w-8f,20f)
+    val target=ClickTarget.ViewOption(option)
+    val hot=over(target,r)
+    if (hot>0.005f || (interactive && state.focus==target)) m.fill(r,5f,0x2ffffffF)
+    if (state.viewOption==option) ClickSymbols.check(m,r.x+6f,r.y+6f,8f,ink)
+    m.label(tr("spotlight.view."+option.name,option.title),r.x+21f,r.y+r.h*0.5f,0.94f,r.w-27f,ink,lineCenter=true)
+    tabs+=target;m.action(target,r)
+   }
+   menuLayer=m
+   menuBounds=menu
   }
   baseTargets=if (presentationActive) emptyList() else tabs
   layer=f
@@ -415,7 +554,10 @@ class ClickGuiView {
  fun isInside(screenX:Float,screenY:Float):Boolean {
   if (presentationActive) return false
   val f=layer ?: return false
-  if (!compactSurface) return windowBounds?.contains(screenX,screenY)==true
+  if (!compactSurface) {
+   if (menuBounds?.contains((screenX-f.ox)/f.scale,(screenY-f.oy)/f.scale)==true) return true
+   return windowBounds?.contains(screenX,screenY)==true
+  }
   val x=(screenX-f.ox)/f.scale;val y=(screenY-f.oy)/f.scale
   return compactRects.any { r ->
    val rad=r.h*0.5f
@@ -427,21 +569,32 @@ class ClickGuiView {
   }
  }
  fun dockCategoryAt(screenX:Float):Category?=null
+ internal fun inlineCompletion(query:String,caret:Int,selection:Int,target:ClickTarget?):String? {
+  val offer=inlineOffer ?: return null
+  if (presentationActive || details.active || query!=offer.query || target!=offer.target || caret!=query.length || selection!=caret) return null
+  return offer.suffix
+ }
  fun editPosition(screenX:Float):Int?=if (presentationActive || details.active) null else layer?.editPosition(screenX)
  fun settingsFraction(target:ClickTarget.SettingSlider,screenX:Float):Float?=if (presentationActive) null else details.fraction(target,screenX)
  fun paint(canvas:Render2D) {
   val f=layer ?: return
-  f.paint(canvas)
+  val b=windowBounds
+  val step=3.5f*f.scale*(1f-f.alpha.coerceIn(0f,1f))
+  if (presentationActive && b!=null && f.alpha>0f && step>0.025f) {
+   val pad=3.5f*b.shadowSigma+abs(b.shadowOffset)+2f*step+2f
+   canvas.presentationBlur(b.x-pad,b.y-pad,b.width+2f*pad,b.height+2f*pad,step) { f.paint(this) }
+  } else f.paint(canvas)
+  menuLayer?.paint(canvas)
   details.paint(canvas)
  }
  fun hit(x:Float,y:Float):ClickTarget?=when {
   presentationActive -> null
   details.active -> details.hit(x,y)
-  isInside(x,y) -> layer?.hit(x,y)
+  isInside(x,y) -> menuLayer?.hit(x,y) ?: layer?.hit(x,y)
   else -> null
  }
  fun canScroll(x:Float,y:Float):Boolean {
-  if (presentationActive) return false
+  if (presentationActive || menuLayer!=null) return false
   if (details.active) return details.canScroll(x,y)
   val frame=layer ?: return false
   return viewport.contains((x-frame.ox)/frame.scale,(y-frame.oy)/frame.scale)
@@ -472,16 +625,18 @@ class ClickGuiView {
    "calculator" -> 0xff527e6e.toInt()
    "convert" -> 0xff5277b0.toInt()
    "history" -> 0xff786b95.toInt()
+   "settings" -> 0xff5478ad.toInt()
+   "shortcut" -> 0xff866da7.toInt()
    else -> 0xff65789f.toInt()
   }
   private val ink=0xfff3f3f5.toInt()
-  private val subdued=0xffd0d1d6.toInt()
+  private val subdued=0xffa5a5aa.toInt()
   private val accent=0xff0066d2.toInt()
   private val focusRing=0xff87baff.toInt()
-  private const val hairline=0x20ffffff
+  private const val hairline=0x34ffffff
   private val whitespace=Regex("\\s+")
-  private val paletteGlass=GlassMaterial.regular.copy(tint=0x43252a34,saturation=0.92f,luminance=0.90f,refraction=9f,bevel=13f,clarity=0.10f,ambientMix=0.25f,adaptiveContrast=0.82f,gloss=0.65f,shadow=0f,edge=0.26f,gyro=0.55f,dispersion=0.12f,fresnel=0.55f)
-  private val pillGlass=paletteGlass.copy(tint=0x36252a34,refraction=7f,bevel=10.5f,clarity=0.22f,gloss=0.72f,edge=0.29f)
+  private val paletteGlass=GlassMaterial.regular.copy(tint=0xb51b1b1e.toInt(),saturation=0.70f,luminance=0.72f,refraction=6f,bevel=9f,clarity=0.12f,ambientMix=0.16f,adaptiveContrast=0.52f,gloss=0.36f,shadow=0f,edge=0.12f,gyro=0.30f,dispersion=0.06f,fresnel=0.28f)
+  private val pillGlass=paletteGlass.copy(tint=0xa51c1c1f.toInt(),refraction=5f,bevel=8f,clarity=0.20f,gloss=0.42f,edge=0.14f)
   private fun normalized(s:String)=s.lowercase(Locale.ROOT)
   private fun tr(key:String,fallback:String)=Component.translatableWithFallback("aperture.gui."+key,fallback).string
   private fun title(category:Category)=tr(category.name,category.title)

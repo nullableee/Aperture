@@ -33,7 +33,7 @@ internal class ClickGuiFrame @JvmOverloads constructor(val ox:Float,val oy:Float
  }
  private data class Layer(val shape:Shape,val clip:PanelRect?)
  private data class Text(val value:String,val x:Float,val y:Float,val size:Float,val width:Float,val color:Int,val face:MsdfFace,val weight:Float,val centered:Boolean,val clip:PanelRect?)
- private data class Edit(val value:String,val x:Float,val y:Float,val width:Float,val caret:Int,val selection:Int,val cursor:Boolean,val size:Float,val color:Int,val caretColor:Int,val selectionColor:Int,val face:MsdfFace,val clip:PanelRect?)
+ private data class Edit(val value:String,val x:Float,val y:Float,val width:Float,val caret:Int,val selection:Int,val cursor:Boolean,val size:Float,val color:Int,val caretColor:Int,val selectionColor:Int,val face:MsdfFace,val clip:PanelRect?,val completion:String="",val completionColor:Int=0)
  private var edit:Edit?=null
  private data class Hit(val target:ClickTarget,val rect:PanelRect,val clip:PanelRect?)
  private val surface=ArrayList<Layer>(100)
@@ -56,13 +56,13 @@ internal class ClickGuiFrame @JvmOverloads constructor(val ox:Float,val oy:Float
  }
  private fun inkBias(face:MsdfFace,size:Float,weight:MsdfWeight):Float {
   if (!optical) return if (weight==MsdfWeight.medium || weight==MsdfWeight.semibold) 0.008f else 0f
-  val small=((12f-size)/6f).coerceIn(0f,1f)*0.002f
+  val small=((12f-size)/6f).coerceIn(0f,1f)*0.004f
   return when (face) {
    MsdfFace.opticalDisplayLight -> 0.014f+small
-   MsdfFace.opticalDisplayRegular -> 0.0105f+small
-   MsdfFace.opticalTextRegular -> 0.010f+small
-   MsdfFace.opticalTextMedium -> 0.0065f+small
-   MsdfFace.opticalTextSemibold -> 0.0035f+small
+   MsdfFace.opticalDisplayRegular -> 0.0125f+small
+   MsdfFace.opticalTextRegular -> 0.0115f+small
+   MsdfFace.opticalTextMedium -> 0.0085f+small
+   MsdfFace.opticalTextSemibold -> 0.005f+small
    else -> when (weight) {
     MsdfWeight.light -> 0.006f+small
     MsdfWeight.regular -> 0.009f+small
@@ -85,6 +85,10 @@ internal class ClickGuiFrame @JvmOverloads constructor(val ox:Float,val oy:Float
   val face=face(size,MsdfWeight.regular)
   val top=if (lineCenter) y-MsdfText.lineHeight(fontSize,face)*0.5f else y
   edit=Edit(s,x,top,width,boundary(s,caret),boundary(s,selection),cursor,fontSize,color,caretColor,selectionColor,face,clip)
+ }
+ fun complete(suffix:String,color:Int) {
+  val e=edit ?: return
+  if (e.caret==e.value.length && e.selection==e.caret && suffix.isNotEmpty()) edit=e.copy(completion=suffix,completionColor=color)
  }
  fun action(target:ClickTarget,r:PanelRect) { actions+=Hit(target,r,clip) }
  fun hit(px:Float,py:Float):ClickTarget? {
@@ -169,6 +173,7 @@ internal class ClickGuiFrame @JvmOverloads constructor(val ox:Float,val oy:Float
    clip(x,y,e.width*scale,line) {
     if (sel!=caret) rect(origin+min(sel,caret)*scale,y,abs(sel-caret)*scale,line,opacity(e.selectionColor,alpha))
     if (e.value.isNotEmpty()) text(e.value,origin,y,e.size*scale,opacity(e.color,alpha),e.face,inkBias(e.face,e.size,MsdfWeight.regular))
+    if (e.completion.isNotEmpty()) text(e.completion,origin+caret*scale,y,e.size*scale,opacity(e.completionColor,alpha),e.face,inkBias(e.face,e.size,MsdfWeight.regular))
     if (e.cursor) rect(origin+caret*scale,y,scale,line,opacity(e.caretColor,alpha))
    }
   }
@@ -183,16 +188,7 @@ internal class ClickGuiFrame @JvmOverloads constructor(val ox:Float,val oy:Float
   }
   private fun fitText(label:Text):String? {
    val (s,_,_,size,width,_,face)=label
-   if (MsdfText.measure(s,size,face)<=width) return s
-   if (MsdfText.measure("…",size,face)>width) return null
-   var lo=0
-   var hi=s.codePointCount(0,s.length)
-   while (lo<hi) {
-    val mid=(lo+hi+1)/2
-    val part=s.substring(0,s.offsetByCodePoints(0,mid))+"…"
-    if (MsdfText.measure(part,size,face)<=width) lo=mid else hi=mid-1
-   }
-   return s.substring(0,s.offsetByCodePoints(0,lo))+"…"
+   return MsdfText.fit(s,size,width,face)
   }
  }
 }

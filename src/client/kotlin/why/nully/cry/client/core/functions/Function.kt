@@ -1,6 +1,7 @@
 package why.nully.cry.client.core.functions
 
 import meteordevelopment.orbit.IEventBus
+import why.nully.cry.client.appkit.activity.IslandActivities
 import why.nully.cry.client.core.settings.Setting
 import java.util.Collections
 import java.util.Locale
@@ -46,6 +47,7 @@ abstract class Function @JvmOverloads protected constructor(
    bus.unsubscribe(this)
    throw error
   }
+  if (enabled) IslandActivities.moduleChanged(id,name,true)
  }
 
  fun disable() {
@@ -53,6 +55,7 @@ abstract class Function @JvmOverloads protected constructor(
   checkNotNull(eventBus).unsubscribe(this)
   enabled=false
   onDisable()
+  if (!enabled) IslandActivities.moduleChanged(id,name,false)
  }
 
  fun toggle() { if (enabled) disable() else enable() }

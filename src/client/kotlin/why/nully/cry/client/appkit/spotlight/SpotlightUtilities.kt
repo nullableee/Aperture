@@ -19,12 +19,16 @@ object SpotlightUtilities {
  fun entries(mode:SpotlightMode,query:String,russian:Boolean=false)=model.entries(mode,query).let { values ->
   if (russian) values.map(::localized) else values
  }
+ fun entries(mode:SpotlightMode,query:String,russian:Boolean,viewOption:SpotlightViewOption)=entries(mode,query,russian).let {
+  if (mode==SpotlightMode.history && viewOption==SpotlightViewOption.oldest) it.asReversed() else it
+ }
  fun execute(id:String,query:String,russian:Boolean=false)=model.execute(id,query)?.let {
   if (russian) localFeedback(it) else it
  }
  fun remember(query:String)=model.remember(query)
  fun historyQuery(id:String)=model.historyQuery(id)
  fun tick()=model.tick()
+ internal fun activitySnapshot(now:Long)=model.activitySnapshot(now)
 
  private fun localized(entry:Entry):Entry {
   val title=when (entry.title) {
@@ -84,6 +88,7 @@ internal class SpotlightUtilityModel(
  private var timerStart:Long?=null
  private var timerDuration=0L
  private var timerNotified=false
+ private var timerFinishedAt:Long?=null
  private var stopwatchStart:Long?=null
  private var stopwatchElapsed=0L
 
@@ -97,9 +102,26 @@ internal class SpotlightUtilityModel(
 
  @Synchronized fun historyQuery(id:String)=history.firstOrNull { it.id==id }?.query
 
+ internal data class ActivitySnapshot(
+  val remaining:Long?,
+  val duration:Long,
+  val finishedAt:Long?,
+  val stopwatch:Long?,
+  val stopwatchRunning:Boolean
+ )
+
+ @Synchronized fun activitySnapshot(now:Long):ActivitySnapshot {
+  val remaining=timerRemaining(now)
+  val elapsed=stopwatchValue(now)
+  return ActivitySnapshot(remaining.takeIf { timerStart!=null && it>0L },timerDuration,timerFinishedAt,
+   elapsed.takeIf { stopwatchStart!=null || it>0L },stopwatchStart!=null)
+ }
+
  @Synchronized fun tick():String? {
-  if (timerStart!=null && timerRemaining(nanoTime())==0L && !timerNotified) {
+  val now=nanoTime()
+  if (timerStart!=null && timerRemaining(now)==0L && !timerNotified) {
    timerNotified=true
+   timerFinishedAt=now
    return "Timer finished"
   }
   return null
@@ -179,10 +201,10 @@ internal class SpotlightUtilityModel(
     val input=timerQuery(q)
     val d=if (input.isNullOrBlank()) defaultDuration else durationNanos(input)
     if (d==null) "Invalid timer duration"
-    else { timerStart=now;timerDuration=d;timerNotified=false;"Timer started · "+formatDuration(d,true) }
+    else { timerStart=now;timerDuration=d;timerNotified=false;timerFinishedAt=null;"Timer started · "+formatDuration(d,true) }
    }
    "timer.cancel" -> {
-    timerStart=null;timerDuration=0L;timerNotified=false
+    timerStart=null;timerDuration=0L;timerNotified=false;timerFinishedAt=null
     "Timer cleared"
    }
    "stopwatch.toggle","stopwatch.start","stopwatch.pause" -> {

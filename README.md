@@ -67,7 +67,9 @@ Press **Right Shift** in-game to open Aperture's Spotlight palette. Its resting 
 
 Use arrow keys to navigate, Enter to open settings or run an action, Ctrl+Enter to toggle a module. Typed mode filters `/modules`, `/settings`, `/actions`, `/history` and `/search` are available. Each inspector displays its real settings, enabled state and key binding; Escape dismisses the inspector, clears the query or returns to the compact palette before closing. Click a key label to capture a replacement; Escape cancels capture, and Delete or Backspace clears the binding. Minecraft's HUD stays visible outside the palette. The opening key can also be changed in Minecraft's Aperture key bindings.
 
-The palette takes its cues from [Spotlight in macOS Tahoe](https://support.apple.com/en-gb/guide/mac-help/mchlp1008/26/mac/26), [Spotlight quick actions](https://support.apple.com/guide/shortcuts-mac/run-a-shortcut-from-spotlight-apd8d2af91df/mac), Apple’s [Human Interface Guidelines on materials](https://developer.apple.com/design/human-interface-guidelines/materials) and [motion](https://developer.apple.com/design/human-interface-guidelines/motion). Right Shift uses a reversible 190 ms transition around the Spotlight window's center: opening fades from 0 to 1 opacity and scales from 1.04 to 1.00, closing follows the reverse path. Interrupting the motion reverses the current timeline without a discontinuity. A reusable independent [Genie effect](https://patents.google.com/patent/US6396520B1/en) renderer remains available to other windows. Reduced motion skips the transition.
+The palette takes its cues from [Spotlight in macOS Tahoe](https://support.apple.com/en-gb/guide/mac-help/mchlp1008/26/mac/26), [Spotlight quick actions](https://support.apple.com/guide/shortcuts-mac/run-a-shortcut-from-spotlight-apd8d2af91df/mac), Apple’s [Human Interface Guidelines on materials](https://developer.apple.com/design/human-interface-guidelines/materials) and [motion](https://developer.apple.com/design/human-interface-guidelines/motion). Right Shift uses a reversible, velocity-preserving damped spring around the Spotlight window's center, with a 220 ms response and a small overshoot. Opening fades from 0 to 1 opacity, removes the presentation blur and scales toward 1.00 from 1.04; closing reverses these effects. Retargeting keeps the current position and velocity. The reusable smooth, snappy and bouncy spring presets take cues from Apple's [Animate with springs](https://developer.apple.com/videos/play/wwdc2023/10158/), with an independent analytical solver. A reusable independent [Genie effect](https://patents.google.com/patent/US6396520B1/en) renderer remains available to other windows. Reduced motion skips the transition.
+
+Search indexes visible settings by their names and IDs (e.g. `refraction`); Enter opens the module inspector with that exact setting focused and revealed. Ctrl+Enter toggles its parent module. Quick Keys: type `/qk tg = Test glass`, choose the matching module and press Enter to save; then type `tg` and press Enter to toggle it. `/qk` lists saved keys; `/qk remove tg` and Enter removes the shortcut. Quick Keys are stored locally in `config/aperture/quickkeys.json` and typing alone never executes an action.
 
 The reusable Liquid Glass and GPU droplet primitives remain available to other interfaces.
 
@@ -94,6 +96,26 @@ val width=MsdfText.measure("Aperture",16f,MsdfFace.display)
 For development-only testing, `-Daperture.previewClickGui=true` opens the window after joining a world; additionally set `-Daperture.previewClickGuiScreenshot=true` to save a screenshot. `-Daperture.previewSettings=true` opens the first configurable function dialog in that preview.
 
 Motion helpers in `graphics/animation` are reusable in any UI: `MotionClock.tick()` supplies elapsed seconds, `MotionSpring.step(target,dt)` drives a continuous spring, and `MotionTween.step(target,dt)` interpolates through a selected `MotionEase`. A `-Daperture.reduceMotion=true` JVM option disables motion transitions without disabling controls.
+
+## Dynamic Island
+
+Enable **Dynamic Island** from Spotlight or with **F7**. The top-center island shows real Spotlight timers, stopwatch state and recent module notifications. Hold **F9** for expanded details; both keys can be reassigned in Minecraft's Aperture controls. With chat open, hovering a non-music activity expands it. Click the island in chat or Spotlight to pin the expanded view; click its body again or elsewhere to collapse it. A timer completion can temporarily expand the island instead of showing a duplicate toast in gameplay. F1 hides it with the rest of the HUD. Its appearance and activity filters are configurable in the module inspector.
+
+The compact, minimal and expanded presentations use an independent design inspired by Apple's [Live Activities guidance](https://developer.apple.com/design/human-interface-guidelines/live-activities).
+
+### Now Playing
+
+Enable the island's **Now Playing** setting. Aperture reads metadata from an existing media session; it does not play, record or download audio. The compact view shows the track and artist, cover when available and a decorative playback indicator. The expanded player shows the album, time, seek bar, transport controls and synchronized local lyrics. Click the controls while the mouse is free in Spotlight or chat. Opening a settings modal hides the island.
+
+- **Linux:** install `playerctl` (Arch: `sudo pacman -S playerctl`); supports MPRIS players, including Spotify and browsers such as Firefox and Chromium when they export a media session. Use `playerctl -l` to check availability. Artwork is read from known browser media-artwork caches or supported artwork CDNs (SoundCloud and Spotify); unsupported artwork uses a fallback icon.
+- **macOS:** supports already-running Music and Spotify through their scripting interfaces. macOS may ask permission to control the app; allow this only if you want to use media integration. Other macOS apps are not automatically discovered.
+- **Windows 10/11 (experimental):** queries system media sessions using the installed Windows PowerShell and the Windows media-control API; supports apps and browsers that publish media sessions. Native Windows runtime testing is still pending.
+
+Lyrics are read only from user-supplied UTF-8 `.lrc` files in `config/aperture/lyrics/` within the game directory. Name the file `<artist> - <title>.lrc` (replace filesystem-reserved characters with `_`), for example `Demo Artist - Demo Track.lrc`. Standard `[mm:ss.xx]` timestamps and `[offset:...]` are supported. Missing lyrics show an empty state; no lyrics are fetched online.
+
+The media polling, bounded artwork decoding and control commands are asynchronous and stop when Now Playing is disabled, the island is disabled or the game closes. Playback never starts automatically.
+
+Development-only visual QA: `-Daperture.previewIslandMusic=true` supplies an original fictional track and cover (without playing audio or querying an OS player) and captures compact and expanded in-game PNGs after joining a world. Add `-Daperture.previewIslandExit=true` to stop the client automatically after the captures.
 
 ## Shader hot reload
 

@@ -19,6 +19,10 @@ internal object SpotlightSymbols {
    }
   }
   when (id.lowercase()) {
+   "more" -> {
+    ring(0.9f,0.9f,10.2f,10.2f,5.1f,0.95f)
+    for (i in 0..2) box(3.2f+i*2.15f,5.3f,1.3f,1.3f,0.65f)
+   }
    "search" -> ClickSymbols.search(f,x,y,color,s)
    "modules","module","grid","apps" -> for (i in 0..3) ring(0.65f+i%2*6f,0.65f+i/2*6f,4.7f,4.7f,1.35f)
    "settings","gear","sliders" -> ClickSymbols.gear(f,x,y,s,color)

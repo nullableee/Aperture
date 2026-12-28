@@ -50,5 +50,6 @@ object MsdfText {
   return if (exists) face else if (display) MsdfFace.display else MsdfFace.regular
  }
  fun measure(text:String,size:Float,face:MsdfFace=MsdfFace.regular)=atlas(face).layout(text,size)
+ fun fit(text:String,size:Float,maxWidth:Float,face:MsdfFace=MsdfFace.regular):String?=atlas(face).fit(text,size,maxWidth)
  fun lineHeight(size:Float,face:MsdfFace=MsdfFace.regular)=atlas(face).lineHeight*size
 }

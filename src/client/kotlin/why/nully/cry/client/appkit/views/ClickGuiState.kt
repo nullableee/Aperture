@@ -1,6 +1,7 @@
 package why.nully.cry.client.appkit.views
 
 import why.nully.cry.client.appkit.spotlight.SpotlightMode
+import why.nully.cry.client.appkit.spotlight.SpotlightViewOption
 import why.nully.cry.client.core.functions.Category
 import why.nully.cry.client.core.functions.Function
 import why.nully.cry.client.core.settings.BooleanSetting
@@ -15,9 +16,12 @@ sealed interface ClickTarget {
  data object Titlebar:ClickTarget
  data object Back:ClickTarget
  data object Forward:ClickTarget
+ data object ModeMenu:ClickTarget
+ data object AllSections:ClickTarget
  data object ClearSearch:ClickTarget
  data object Search:ClickTarget
  data class Mode(val mode:SpotlightMode):ClickTarget
+ data class ViewOption(val option:SpotlightViewOption):ClickTarget
  data class Utility(val id:String):ClickTarget
  data class Section(val category:Category):ClickTarget
  data class Settings(val function:Function):ClickTarget
@@ -59,7 +63,12 @@ data class ClickGuiState(
  val selectedResult:Function?=null,
  val mode:SpotlightMode=SpotlightMode.search,
  val selectedUtility:String?=null,
- val feedback:String?=null
+ val feedback:String?=null,
+ val moduleCategory:Category?=null,
+ val modeMenuOpen:Boolean=false,
+ val viewOption:SpotlightViewOption=SpotlightViewOption.default(mode),
+ val presentationScaleProgress:Float?=null,
+ val quickKeys:Map<String,String> = emptyMap()
 )
 
 internal class ClickNavigation(initial:Category=Category.visual) {

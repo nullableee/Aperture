@@ -4,16 +4,22 @@ import java.lang.invoke.MethodHandles
 import meteordevelopment.orbit.EventBus
 import meteordevelopment.orbit.IEventBus
 import net.fabricmc.loader.api.FabricLoader
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
+import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents
+import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.components.toasts.SystemToast
 import net.minecraft.network.chat.Component
 import why.nully.cry.client.appkit.spotlight.SpotlightUtilities
+import why.nully.cry.client.appkit.spotlight.QuickKeysStore
 import why.nully.cry.client.core.config.SettingsConfig
 import org.slf4j.LoggerFactory
 import why.nully.cry.client.core.bindings.FunctionBindings
 import why.nully.cry.client.core.events.EventTick
 import why.nully.cry.client.core.functions.FunctionRegistry
+import why.nully.cry.client.core.functions.ui.DynamicIsland
 import why.nully.cry.client.appkit.windows.ClickGuiPreview
+import why.nully.cry.client.appkit.windows.IslandPreview
 
 enum class Aperture {
  instance;
@@ -27,6 +33,7 @@ enum class Aperture {
  val bindings=FunctionBindings()
  private val timerToast=SystemToast.SystemToastId(5000L)
  private val config by lazy { SettingsConfig(FabricLoader.getInstance().configDir.resolve("aperture")) }
+ internal val quickKeys by lazy { QuickKeysStore(FabricLoader.getInstance().configDir.resolve("aperture")) }
  @Volatile private var started=false
  val initialized:Boolean get()=started
 
@@ -39,6 +46,11 @@ enum class Aperture {
   if (started) return
   functions.initialize()
   config.load(functions.all)
+  ScreenEvents.BEFORE_INIT.register { _,screen,_,_ ->
+   if (screen is ChatScreen) ScreenMouseEvents.allowMouseClick(screen).register { current,event ->
+    !event.isLeftMouse || functions[DynamicIsland::class.java]?.click(current,event.x().toFloat(),event.y().toFloat())!=true
+   }
+  }
   started=true
   LoggerFactory.getLogger("Aperture").info("Aperture initialized")
  }
@@ -49,9 +61,10 @@ enum class Aperture {
   if (!started) return
   bindings.tick()
   SpotlightUtilities.tick()?.let {
-   SystemToast.addOrUpdate(Minecraft.getInstance().gui.toastManager(),timerToast,Component.translatable("aperture.gui.spotlight.timer"),Component.translatable("aperture.gui.spotlight.timerFinished"))
+   if (functions[DynamicIsland::class.java]?.presentsTimer()!=true) SystemToast.addOrUpdate(Minecraft.getInstance().gui.toastManager(),timerToast,Component.translatable("aperture.gui.spotlight.timer"),Component.translatable("aperture.gui.spotlight.timerFinished"))
   }
   eventBus.post(EventTick)
   ClickGuiPreview.tick(this)
+  IslandPreview.tick(this)
  }
 }
