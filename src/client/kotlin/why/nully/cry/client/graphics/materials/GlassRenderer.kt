@@ -210,7 +210,7 @@ object GlassRenderer {
    b.putFloat(r.coerceIn(0f,min(w,h)*0.5f)).putFloat(power.coerceIn(2f,8f)).putFloat(style.edge).putFloat(style.shadow)
    b.putFloat(style.refraction).putFloat(style.dispersion).putFloat(style.bevel).putFloat(style.fresnel)
    b.putFloat(style.ambientMix).putFloat(style.adaptiveContrast).putFloat(style.gloss).putFloat(style.mode.value)
-   b.putFloat(blurWeight).putFloat(0f).putFloat(0f).putFloat(0f)
+   b.putFloat(blurWeight).putFloat(style.thickness).putFloat(0f).putFloat(0f)
    memory.slice()
   }
  }

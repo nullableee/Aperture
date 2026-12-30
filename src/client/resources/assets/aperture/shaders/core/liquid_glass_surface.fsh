@@ -62,27 +62,33 @@ void main() {
  }
 
  float refraction=min(lens.x,extent*0.85);
+ float thickness=bevel>0.0?blurControl.y:0.0;
+ float travel=min(refraction*(1.0+0.66*thickness),extent*0.85);
  float mode=lighting.w;
  vec3 optical=glassBevelField(local,halfSize,profile.x,profile.y,bevel,depth);
  vec2 outward=optical.xy;
- vec3 normal=glassSurfaceNormal(outward,optical.z,bevel);
+ vec2 position=local/max(halfSize,vec2(1e-5));
+ float t=clamp(optical.z/max(bevel,aa),0.0,1.0);
+ float shoulderBand=smoothstep(0.02,0.16,t)*(1.0-smoothstep(0.55,1.0,t));
+ float innerReturn=smoothstep(0.30,0.48,t)*(1.0-smoothstep(0.64,0.88,t));
+ vec3 normal=glassSurfaceNormal(outward,position,optical.z,bevel,thickness);
  float slope=length(normal.xy);
- float activity=1.0-exp(-refraction*0.42);
+ float activity=1.0-exp(-travel*0.42);
 
- vec2 field=glassBend(normal,1.46)*refraction;
- vec2 magnification=-local/max(halfSize,vec2(1e-5))*refraction*mix(0.08,0.18,mode);
+ vec2 field=glassBend(normal,1.46)*travel;
+ vec2 magnification=-position*refraction*mix(0.08,0.18,mode)*(1.0+3.0*thickness);
  vec2 shift=mix(magnification,field,smoothstep(0.0,0.5,slope));
  vec2 uv=screen+glassScreenOffset(shift);
  float lip=smoothstep(0.08,0.78,slope);
  float lipMask=1.0-smoothstep(0.0,max(aa,min(bevel,18.0)),optical.z);
  lip*=mix(1.0,lipMask,smoothstep(18.0,32.0,bevel)*(1.0-mode));
- float clarity=mix(optics.w,1.0,lip*activity*mix(0.56,0.40,mode));
+ float clarity=mix(optics.w,1.0,clamp(lip*activity*mix(0.56,0.40,mode)*(1.0+0.25*thickness),0.0,1.0));
 
  vec3 clear=texture(Sharp,uv).rgb;
  if (lens.y>0.0 && refraction>0.0 && slope>0.015) {
   float separation=lens.y*0.10;
-  vec2 red=glassBend(normal,1.46-separation)*refraction;
-  vec2 blue=glassBend(normal,1.46+separation)*refraction;
+  vec2 red=glassBend(normal,1.46-separation)*travel;
+  vec2 blue=glassBend(normal,1.46+separation)*travel;
   float blend=smoothstep(0.0,0.5,slope);
   clear.r=texture(Sharp,uv+glassScreenOffset((red-field)*blend)).r;
   clear.b=texture(Sharp,uv+glassScreenOffset((blue-field)*blend)).b;
@@ -95,18 +101,17 @@ void main() {
  }
  vec3 ambient=scene;
  if (lighting.x>0.0 && slope>0.015) {
-  float reach=depth+min(bevel*0.6+refraction*0.4,18.0);
+  float reach=depth+min(bevel*0.6+travel*0.4,18.0+6.0*thickness);
   ambient=softSample(screen+glassScreenOffset(outward*reach));
  }
  float spill=lighting.x*smoothstep(0.02,0.78,slope);
  vec3 tintColor=clamp(tint.rgb+(ambient-vec3(glassLuma(ambient)))*spill*0.3,0.0,1.0);
  vec3 color=mix(vec3(glassLuma(scene)),scene,optics.x)*optics.y;
- color=mix(color,tintColor,tint.a);
+ color=mix(color,tintColor,tint.a*(1.0-0.23*thickness*shoulderBand));
  color=mix(color,ambient,spill*mix(0.15,0.10,mode));
  color=glassAdapt(color,lighting.y,mode);
 
  float fresnel=lens.w*pow(clamp(1.0-normal.z,0.0,1.0),3.0);
- float t=clamp(optical.z/max(bevel,aa),0.0,1.0);
  float rimWidth=max(1.4*aa,min(0.07*bevel,1.35));
  float rim=1.0-smoothstep(0.18*aa,rimWidth,depth);
  float facing=dot(outward,light)/max(abs(outward.x)+abs(outward.y),1e-5);
@@ -114,16 +119,17 @@ void main() {
  float lightWidth=max(aa,min(bevel*0.76,8.0));
  float shoulder=1.0-smoothstep(0.0,lightWidth,optical.z);
  float inner=smoothstep(0.02,0.22,t)*(1.0-smoothstep(0.44,1.0,t));
- vec2 position=local/max(halfSize,vec2(1e-5));
  float faceHeight=clamp(0.5+0.5*(position.y*(1.0-0.28*tilt.y)-0.36*position.x*tilt.x),0.0,1.0);
  float shade=profile.z*(inner*(0.018+0.24*(1.0-key))+0.055*faceHeight+rim*0.08*(1.0-key));
+ shade+=thickness*(0.13*shoulderBand*(1.0-key)*(1.0-key)+0.03*innerReturn*key+0.025*faceHeight*smoothstep(0.7,1.0,t));
  color*=1.0-shade;
 
  vec3 reflected=mix(vec3(1.0),clamp(ambient*0.62+0.40,0.0,1.0),lighting.x*0.63);
  float gloss=lighting.z*shoulder*(0.012+0.11*key);
  float edgeLight=profile.z*rim*(0.14+0.92*key);
  float reflection=fresnel*(0.10+0.15*key)*(1.0-smoothstep(0.0,max(aa,min(bevel,12.0)),optical.z));
- float lift=lighting.z*(1.0-faceHeight)*0.024;
+ reflection+=thickness*lens.w*(shoulderBand*(0.09+0.16*key*key)+0.09*innerReturn*(1.0-key));
+ float lift=lighting.z*(1.0-faceHeight)*(0.024+0.05*thickness*smoothstep(0.68,1.0,t));
  color=mix(color,reflected,clamp(gloss+edgeLight+reflection+lift,0.0,0.72));
  float alpha=coverage*optics.z;
  float shadowUnder=shadow*(1.0-alpha);

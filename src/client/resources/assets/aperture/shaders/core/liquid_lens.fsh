@@ -49,11 +49,14 @@ void main() {
  vec2 outward=grad/max(1.0,length(grad));
  float morph=shape.z;
  float bevel=radius*(0.52+0.12*morph);
- float curvature=1.0-smoothstep(0.0,max(bevel,1e-5),depth);
- vec2 lateral=outward*curvature*(0.9+0.045*morph);
+ float t=clamp(depth/max(bevel,1e-5),0.0,1.0);
+ float curvature=1.0-smoothstep(0.0,1.0,t);
+ vec2 position=clamp(localPos/max(shape.xy,vec2(1e-5)),vec2(-1.25),vec2(1.25));
+ vec2 lateral=outward*curvature*(0.9+0.045*morph)+position*0.12*(1.0-curvature);
+ lateral*=min(1.0,0.98/max(length(lateral),1e-5));
  vec3 normal=vec3(lateral,sqrt(max(1.0-dot(lateral,lateral),1e-5)));
- float thickness=radius*(0.82+0.30*morph);
- vec2 magnification=-clamp(localPos/max(shape.xy,vec2(1e-5)),vec2(-1.25),vec2(1.25))*radius*(0.085+0.055*morph)*(1.0-0.65*curvature);
+ float thickness=radius*(1.04+0.30*morph);
+ vec2 magnification=-position*radius*(0.13+0.055*morph)*(1.0-0.65*curvature);
  float spread=0.012+0.010*morph;
  vec2 greenShift=opticalBend(normal,1.46)*thickness+magnification;
  vec2 redShift=opticalBend(normal,1.46-spread)*thickness+magnification;
@@ -65,9 +68,14 @@ void main() {
 
  vec4 tint=mix(top,bottom,clamp(localPos.y/max(shape.y*2.0,1e-5)+0.5,0.0,1.0));
  scene=scene*(1.0-tint.a)+tint.rgb;
- float illumination=pow(max(dot(outward,vec2(-0.385,-0.923)),0.0),2.0);
+ float facing=dot(outward,vec2(-0.385,-0.923));
+ float illumination=pow(max(facing,0.0),2.0);
+ float against=pow(max(-facing,0.0),2.0);
+ float shoulder=smoothstep(0.02,0.18,t)*(1.0-smoothstep(0.55,1.0,t));
+ float innerReturn=smoothstep(0.30,0.48,t)*(1.0-smoothstep(0.65,0.90,t));
  float fresnel=0.035+0.965*pow(1.0-normal.z,5.0);
- float specular=illumination*(0.025+0.22*fresnel)*curvature;
+ float specular=illumination*(0.025+0.22*fresnel)*curvature+0.075*illumination*shoulder+0.035*against*innerReturn;
+ scene*=1.0-0.085*against*shoulder;
  scene=mix(scene,vec3(1.0),specular);
  float rimWidth=max(0.60*aa,radius*0.038);
  float inner=clamp(0.5-(d+rimWidth)/aa,0.0,1.0);

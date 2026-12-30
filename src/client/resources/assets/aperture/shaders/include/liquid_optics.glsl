@@ -85,9 +85,14 @@ vec3 glassBevelField(vec2 p,vec2 halfSize,float radius,float power,float width,f
  return vec3(n,opticalDepth);
 }
 
-vec3 glassSurfaceNormal(vec2 outward,float depth,float bevel) {
- float rise=bevel>0.0?1.0-smoothstep(0.0,bevel,depth):0.0;
- return vec3(outward*rise,sqrt(max(1.0-rise*rise,0.0)));
+vec3 glassSurfaceNormal(vec2 outward,vec2 position,float depth,float bevel,float thickness) {
+ float t=clamp(depth/max(bevel,1e-5),0.0,1.0);
+ float rim=bevel>0.0?mix(1.0-smoothstep(0.0,1.0,t),1.0-t,0.65*thickness):0.0;
+ vec2 dome=clamp(position,-1.0,1.0)*(0.18*thickness);
+ vec2 lateral=outward*rim+dome*(1.0-rim);
+ float limit=mix(1.0,0.985,thickness);
+ lateral*=min(1.0,limit/max(length(lateral),1e-5));
+ return vec3(lateral,sqrt(max(1.0-dot(lateral,lateral),0.0)));
 }
 
 vec2 glassBend(vec3 normal,float indexOfRefraction) {

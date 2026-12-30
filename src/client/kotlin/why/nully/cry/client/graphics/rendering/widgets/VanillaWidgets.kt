@@ -172,7 +172,7 @@ internal object VanillaWidgets {
   val color=if (checked) 0xff1465bb.toInt() else palette(light,active,highlighted).bottom
   fun tint(a:Int)=(color and 0xffffff) or (a shl 24)
   val liquid=GlassMaterial.regular.copy(tint=tint(if (checked) 0x92 else if (!active) 0xb0 else if (highlighted) 0x84 else 0x78),saturation=.84f,luminance=.72f,opacity=alpha/255f,clarity=.82f,edge=.27f,
-   refraction=(9f*scale).coerceIn(0f,48f),dispersion=.09f,bevel=(8.5f*scale).coerceIn(0f,64f),fresnel=.86f,ambientMix=.1f,adaptiveContrast=.54f,gloss=.66f,shadow=0f,gyro=.3f)
+   refraction=(9f*scale).coerceIn(0f,48f),dispersion=.09f,bevel=(8.5f*scale).coerceIn(0f,64f),fresnel=.86f,ambientMix=.1f,adaptiveContrast=.54f,gloss=.66f,shadow=0f,gyro=.3f,thickness=.92f)
   val material=if (preference==GlassPreference.liquid) liquid else liquid.frosted().copy(tint=tint(if (active) 0x9e else 0xb8),clarity=.15f)
   return GlassPanel(GlassDraw(left,top,w,h,bodyRadius(kind,width,height)*scale,material,2f),clip)
  }

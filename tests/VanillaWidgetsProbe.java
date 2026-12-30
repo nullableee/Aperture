@@ -124,10 +124,10 @@ class VanillaWidgetsProbe {
   var glass=VanillaWidgets.glassPanel(new Matrix3x2f().translate(10,20).scale(2),new ScreenRectangle(16,26,25,14),0,0,40,20,Kind.button,true,true,false,127,GlassPreference.liquid);
   expect(glass!=null && near(glass.getDraw().getX(),10.6f) && near(glass.getDraw().getY(),20.6f) && near(glass.getDraw().getWidth(),78.8f),"refraction panel follows native widget transform");
   expect(glass.getClip().getLeft()==16 && glass.getClip().getBottom()==40,"glass bounds preserve native clipping");
-  expect(near(glass.getDraw().getMaterial().getRefraction(),18)&&glass.getDraw().getMaterial().getFresnel()>=.8f&&near(glass.getDraw().getMaterial().getOpacity(),127f/255),"liquid uses stronger optics and widget alpha");
+  expect(near(glass.getDraw().getMaterial().getRefraction(),18)&&glass.getDraw().getMaterial().getFresnel()>=.8f&&glass.getDraw().getMaterial().getThickness()>=.9f&&near(glass.getDraw().getMaterial().getOpacity(),127f/255),"liquid uses stronger optics and widget alpha");
   expect(glass.getDraw().getMaterial().getClarity()>=.8f && (glass.getDraw().getMaterial().getTint()>>>24)<=0x84,"liquid buttons reveal the sharp backdrop with lighter tint");
   var frosted=VanillaWidgets.glassPanel(new Matrix3x2f(),new ScreenRectangle(0,0,40,20),0,0,40,20,Kind.button,false,true,true,255,GlassPreference.frosted);
-  expect(frosted!=null && frosted.getDraw().getMaterial().getRefraction()==0 && frosted.getDraw().getMaterial().getFresnel()==0 && frosted.getDraw().getMaterial().getClarity()<=.2f,"frosted buttons remain matte without optical shifts");
+  expect(frosted!=null && frosted.getDraw().getMaterial().getRefraction()==0 && frosted.getDraw().getMaterial().getFresnel()==0 && frosted.getDraw().getMaterial().getThickness()==0f && frosted.getDraw().getMaterial().getClarity()<=.2f,"frosted buttons remain matte without optical shifts");
   for(var material:GlassPreference.values()) expect(VanillaWidgets.glassPanel(new Matrix3x2f(),new ScreenRectangle(0,0,80,20),0,0,80,20,Kind.slider,false,true,false,255,material)==null,"slider does not capture an entire glass plate");
   expect(VanillaWidgets.glassPanel(new Matrix3x2f().rotate(.5f),new ScreenRectangle(0,0,40,20),0,0,40,20,Kind.button,true,true,false,255,GlassPreference.liquid)==null,"rotated control keeps native fallback");
   expect(VanillaWidgets.glassPanel(new Matrix3x2f().scale(2,1),new ScreenRectangle(0,0,40,20),0,0,40,20,Kind.button,true,true,false,255,GlassPreference.liquid)==null,"nonuniform transform keeps native fallback");

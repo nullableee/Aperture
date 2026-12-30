@@ -17,6 +17,7 @@ class GlassSettings internal constructor(preset:GlassMaterial) {
  var shadow=preset.shadow
  var mode=preset.mode
  var gyro=preset.gyro
+ var thickness=preset.thickness
 
- internal fun build()=GlassMaterial(tint,saturation,luminance,opacity,clarity,edge,refraction,dispersion,bevel,fresnel,ambientMix,adaptiveContrast,gloss,shadow,mode,gyro)
+ internal fun build()=GlassMaterial(tint,saturation,luminance,opacity,clarity,edge,refraction,dispersion,bevel,fresnel,ambientMix,adaptiveContrast,gloss,shadow,mode,gyro,thickness)
 }
