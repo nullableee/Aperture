@@ -15,7 +15,7 @@ class WidgetLabelProbe {
  }
  static boolean near(float a,float b){return Math.abs(a-b)<.0001f;}
  static MsdfAtlas atlas(String name) throws Exception {
-  try (var in=new java.io.InputStreamReader(WidgetLabelProbe.class.getResourceAsStream("/assets/aperture/font/"+name+".json"),java.nio.charset.StandardCharsets.UTF_8)) {return MsdfAtlas.Companion.read(in);}
+  try (var in=new java.io.InputStreamReader(java.util.Objects.requireNonNull(WidgetLabelProbe.class.getResourceAsStream("/assets/aperture/msdf/"+name+".json"),"Missing packed MSDF atlas: "+name),java.nio.charset.StandardCharsets.UTF_8)) {return MsdfAtlas.Companion.read(in);}
  }
  public static void main(String[] args) throws Exception {
   var label=styled(plain("Одиночная игра"),1);
@@ -35,6 +35,7 @@ class WidgetLabelProbe {
   var symbol=styled(FormattedCharSequence.forward("×",Style.EMPTY.withColor(0x123456)),.5f);
   expect(symbol!=null&&symbol.getText().equals("×")&&symbol.getColors().equals(java.util.List.of(0x80123456)),"supplemental glyph retains codepoint, ink and opacity");
   var primary=atlas("sf-pro-text-regular");var supplement=atlas("widget-symbols");
+  expect(WidgetLabelProbe.class.getResource("/assets/aperture/font/widget-symbols.json")==null && WidgetLabelProbe.class.getResource("/assets/aperture/msdf/widget-symbols.LICENSE")!=null,"supplement bypasses vanilla font parser and retains OFL license");
   var codes=new java.util.ArrayList<Integer>();var bases=new java.util.ArrayList<Float>();
   float width=primary.layout("5×5",8.5f,supplement,(glyph,x,baseline)->{codes.add(glyph.getCode());bases.add(baseline);});
   expect(codes.equals(java.util.List.of(53,215,53)),"mixed atlas layout emits the true glyph rather than replacement");

@@ -53,7 +53,7 @@ tasks.named<ProcessResources>("processClientResources") {
  inputs.property("version",modVersion)
  filesMatching("fabric.mod.json") { expand("version" to modVersion) }
  exclude("assets/aperture/font/source/**")
- filesMatching(listOf("assets/aperture/font/sf-pro*.json","assets/aperture/font/sf-pro*.png")) {
+ filesMatching(listOf("assets/aperture/font/sf-pro*.json","assets/aperture/font/sf-pro*.png","assets/aperture/font/widget-symbols.*")) {
   path="assets/aperture/msdf/$name"
  }
 }
