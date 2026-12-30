@@ -19,6 +19,7 @@ import net.minecraft.client.renderer.pipeline.RenderPipelines
 import net.minecraft.client.renderer.rendertype.RenderSetup
 import net.minecraft.client.renderer.rendertype.RenderType
 import net.minecraft.client.renderer.rendertype.RenderTypes
+import net.minecraft.resources.Identifier
 import net.minecraft.world.phys.Vec3
 import why.nully.cry.client.core.events.EventRender3D
 import why.nully.cry.client.graphics.rendering.*
@@ -26,7 +27,7 @@ import why.nully.cry.client.graphics.rendering.*
 internal object WorldRenderer {
  private val opaqueQuads by lazy {
   val pipeline=RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
-   .withLocation("aperture:pipeline/world_opaque_quads")
+   .withLocation(Identifier.fromNamespaceAndPath("aperture","pipeline/world_opaque_quads"))
    .withVertexShader("core/position_color").withFragmentShader("core/position_color")
    .withBindGroupLayout(BindGroupLayouts.PROJECTION).withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
    .withVertexBinding(0,DefaultVertexFormat.POSITION_COLOR).withPrimitiveTopology(PrimitiveTopology.QUADS)
