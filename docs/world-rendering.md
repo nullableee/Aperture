@@ -28,3 +28,9 @@ Build and run the offline CPU regression from the project directory with JDK 25:
 4. Toggle again to hide it; turn it on again to place at the new location. Changing worlds disables it. The module has Size and Opacity settings; it is initially off.
 
 This is a neutral, visionOS-inspired glass **mesh** with a continuous rounded silhouette, interpolated edge color, and a slight bevel. It does not sample/blur the world behind it or refract scene pixels. The translucent surface uses the vanilla depth-tested rendering pipeline, including its transparency modes. `Render3D.gradientQuad` allows per-vertex straight-alpha ARGB and a repeated last corner for triangles.
+
+### Spatial Control Center
+
+The **Content** setting defaults to Controls; choose **Glass only** to keep the empty panel. In Controls mode the three rounded tiles (left to right) toggle Dynamic Island, switch the light/dark Aperture appearance, and toggle the F2 screenshot-thumbnail preference. Light tiles indicate active preferences; the center tile uses a sun in light mode and moon in dark mode. F2 thumbnail display still requires Dynamic Island to be enabled.
+
+Look at a tile in first person, inside normal block-interaction reach (capped at four blocks); a bright edge identifies the targeted tile. Press the normal attack button (left mouse by default) once to activate it. A consumed press stays consumed until release, even if you look away. Clicking gaps, other surfaces, occluded or rear-facing tiles, or clicking with the module off leaves vanilla input alone. Occlusion uses conservative CPU ray checks against block outlines, liquids and nearer visible entity bounding boxes; this can reject clicks through transparent surfaces too. It is not a GPU visibility readback. The back of the panel is glass only. The panel actions themselves are local and send no custom packets. The renderer remains a tinted glass mesh approximation, not framebuffer frost or refraction.

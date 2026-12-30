@@ -163,9 +163,13 @@
  "aperture.setup.selected": "Selected",
  "aperture.setup.preview": "Spotlight Search",
  "key.aperture.spatial_glass": "Spatial Glass",
- "aperture.gui.spatial_glass.description": "Place a frosted-style translucent glass panel in the world. Toggle again to reposition.",
+ "aperture.gui.spatial_glass.description": "Place spatial glass with optional local visual controls. Toggle again to reposition.",
  "aperture.setting.spatial_glass.scale": "Size",
  "aperture.setting.spatial_glass.scale.description": "Scale the spatial panel",
  "aperture.setting.spatial_glass.opacity": "Opacity",
- "aperture.setting.spatial_glass.opacity.description": "Scale opacity of the translucent glass"
+ "aperture.setting.spatial_glass.opacity.description": "Scale opacity of the translucent glass",
+ "aperture.setting.spatial_glass.content": "Content",
+ "aperture.setting.spatial_glass.content.description": "Show local visual controls or just glass",
+ "aperture.setting.spatial_glass.content.option.controls": "Controls",
+ "aperture.setting.spatial_glass.content.option.glass": "Glass only"
 }

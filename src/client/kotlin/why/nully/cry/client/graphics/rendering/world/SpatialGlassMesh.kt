@@ -79,10 +79,12 @@ internal class SpatialGlassMesh(val anchor:SpatialGlassAnchor,scale:Double,opaci
   for (i in core.indices) add(Face(core[i],core[(i+1)%core.size],center,center))
  }
 
- fun draw(canvas:Render3D) {
+ fun draw(canvas:Render3D):Boolean {
+  var complete=true
   for ((a,b,c,d) in faces) {
-   canvas.gradientQuad(a.position,b.position,c.position,d.position,a.color,b.color,c.color,d.color)
+   if (!canvas.gradientQuad(a.position,b.position,c.position,d.position,a.color,b.color,c.color,d.color)) complete=false
   }
+  return complete
  }
 
  private fun ring(inset:Double,depth:Double,scale:Double,opacity:Double,band:Int):List<Corner> = buildList {

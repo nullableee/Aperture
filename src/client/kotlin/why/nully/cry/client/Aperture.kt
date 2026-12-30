@@ -1,6 +1,7 @@
 package why.nully.cry.client
 
 import why.nully.cry.client.graphics.rendering.world.WorldRenderer
+import why.nully.cry.client.graphics.rendering.world.SpatialControlInput
 import java.lang.invoke.MethodHandles
 import meteordevelopment.orbit.EventBus
 import meteordevelopment.orbit.IEventBus
@@ -55,6 +56,7 @@ enum class Aperture {
   config.load(functions.all)
   AppearanceStore.load()
   WorldRenderer.install(eventBus)
+  SpatialControlInput.install()
   ScreenEvents.BEFORE_INIT.register { _,screen,_,_ ->
    if (screen is ChatScreen) ScreenMouseEvents.allowMouseClick(screen).register { current,event ->
     !event.isLeftMouse || functions[DynamicIsland::class.java]?.click(current,event.x().toFloat(),event.y().toFloat())!=true

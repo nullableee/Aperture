@@ -11,6 +11,12 @@ import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.world.phys.Vec3;
 import why.nully.cry.client.graphics.rendering.*;
 import why.nully.cry.client.graphics.rendering.world.WorldRenderer;
+import why.nully.cry.client.graphics.rendering.world.SpatialControlsLayout;
+import why.nully.cry.client.graphics.rendering.world.SpatialControlState;
+import why.nully.cry.client.graphics.rendering.world.SpatialTile;
+import why.nully.cry.client.graphics.rendering.world.SpatialPressGate;
+import why.nully.cry.client.graphics.rendering.world.VisibleSpatialTile;
+import why.nully.cry.client.graphics.rendering.world.SpatialControlActions;
 import why.nully.cry.client.graphics.rendering.world.SpatialGlassSession;
 import why.nully.cry.client.graphics.rendering.world.SpatialGlassAnchor;
 import why.nully.cry.client.core.functions.visual.SpatialGlass;
@@ -43,7 +49,7 @@ class WorldRenderProbe {
  static void spatialGlass() throws Exception {
   var module=SpatialGlass.class.getConstructor().newInstance();
   expect(!module.getEnabled() && module.getDefaultKey()==com.mojang.blaze3d.platform.InputConstants.KEY_F10 && module.getId().equals("spatial_glass"),"discoverable off by default, F10");
-  expect(module.getSettings().size()==2,"size and opacity settings");
+  expect(module.getSettings().size()==3 && module.getSettings().stream().anyMatch(x->x.getId().equals("content") && x.getValue().equals("controls")),"size, opacity and default controls mode");
   for(float pitch:new float[]{-90,-45,0,45,90}) {
    for(float yaw:new float[]{0,90,-178}) {
     var a=SpatialGlassAnchor.Companion.inFrontOf(CAMERA,yaw,pitch);
@@ -102,6 +108,83 @@ class WorldRenderProbe {
   var back=Render3D.Companion.extract(CAMERA.add(0,0,6),c->{mesh.draw(c);return Unit.INSTANCE;});
   expect(back.getQuads().size()==220 && back.getQuads().stream().allMatch(q->q.getA().getZ()<0),"unchanged world geometry viewed from back");
  }
+ static void spatialControls() {
+  var layout=SpatialControlsLayout.INSTANCE;
+  var anchor=SpatialGlassAnchor.Companion.inFrontOf(CAMERA,0,0);
+  for(float pitch:new float[]{-90,-45,0,45,90}) {
+   for(float yaw:new float[]{0,90,-178}) {
+    var a=SpatialGlassAnchor.Companion.inFrontOf(CAMERA,yaw,pitch);
+    for(double size:new double[]{.65,1,1.5}) {
+     boolean all=true;
+     for(var tile:SpatialTile.values()) {
+      var direction=a.transform(tile.getX()*size,0,.037*size).subtract(CAMERA);
+      var hit=layout.hit(a,size,CAMERA,direction,4);
+      all &= hit!=null && hit.getTile()==tile && hit.getDistance()<=4 && near(hit.getPoint().distanceTo(CAMERA),hit.getDistance());
+     }
+     expect(all,"all three tiles at extreme orientation and allowed scale");
+    }
+   }
+  }
+  var center=anchor.transform(0,0,.037);
+  var toward=center.subtract(CAMERA);
+  var themeHit=layout.hit(anchor,1,CAMERA,toward,4);
+  expect(themeHit!=null && themeHit.getTile()==SpatialTile.appearance,"center is theme tile");
+  expect(layout.hit(anchor,1,CAMERA,toward,2)==null,"block reach enforced");
+  expect(layout.hit(anchor,1,CAMERA.add(0,0,-8),toward,100)==null,"absolute range cap");
+  expect(layout.hit(anchor,1,CAMERA.add(0,0,6),toward.scale(-1),4)==null,"back-face rejected");
+  expect(layout.frontFacing(anchor,CAMERA) && !layout.frontFacing(anchor,CAMERA.add(0,0,6)),"tiles not drawn on back face");
+  expect(layout.hit(anchor,1,CAMERA,anchor.getRight(),4)==null,"ray parallel");
+  expect(layout.hit(anchor,1,CAMERA,Vec3.ZERO,4)==null,"zero direction");
+  expect(layout.hit(anchor,1,CAMERA,new Vec3(Double.NaN,0,0),4)==null,"invalid direction");
+  expect(layout.hit(anchor,0,CAMERA,toward,4)==null,"invalid scale");
+  expect(layout.hit(anchor,1,CAMERA,anchor.transform(.275,0,.037).subtract(CAMERA),4)==null,"gap not clickable");
+  expect(layout.hit(anchor,1,CAMERA,anchor.transform(.242,.317,.037).subtract(CAMERA),4)==null,"rounded corner not clickable");
+  expect(layout.hit(anchor,1,CAMERA,anchor.transform(.14,.3,.037).subtract(CAMERA),4)!=null,"inside rounded tile");
+  var clips=new java.util.concurrent.atomic.AtomicInteger();
+  expect(layout.visibleHit(anchor,1,CAMERA,toward,4,(from,to)->{clips.incrementAndGet();return false;})!=null,"clear ray");
+  expect(layout.visibleHit(anchor,1,CAMERA,toward,4,(from,to)->{clips.incrementAndGet();return true;})==null,"occlusion rejects click");
+  expect(layout.visibleHit(anchor,1,CAMERA,anchor.getRight(),4,(from,to)->{throw new AssertionError("invalid ray cannot query blockers");})==null && clips.get()==2,"blockers checked only valid tile rays");
+  var level=new Object();var session=new SpatialGlassSession<>(level);var other=new SpatialGlassSession<>(level);
+  var frame=new VisibleSpatialTile(session,anchor,1f,SpatialTile.appearance,true,100);
+  expect(frame.fresh(session,1,100) && frame.fresh(session,1,250000100L),"fresh drawn hit");
+  expect(!frame.fresh(other,1,100) && !frame.fresh(session,1.2f,100) && !frame.fresh(null,1,100),"session and scale invalidation");
+  expect(!frame.fresh(session,1,250000101L) && !frame.fresh(session,1,99),"stale or future hit");
+  var gate=new SpatialPressGate();var calls=new java.util.concurrent.atomic.AtomicInteger();
+  kotlin.jvm.functions.Function0<Boolean> accepts=()->{calls.incrementAndGet();return true;};
+  kotlin.jvm.functions.Function0<Boolean> rejects=()->{calls.incrementAndGet();return false;};
+  expect(!gate.handle(0,true,true,accepts) && calls.get()==0,"no stealing an existing hold");
+  gate.releaseIfUp(false);
+  expect(gate.handle(1,true,true,accepts) && calls.get()==1,"valid mouse press action");
+  expect(gate.handle(0,true,true,rejects) && calls.get()==1,"owned hold survives gaze drift or disable");
+  expect(!gate.handle(1,true,true,rejects) && calls.get()==2,"new mouse press outside panel passes through");
+  expect(!gate.handle(0,true,true,accepts) && calls.get()==2,"outside hold cannot activate on gaze move");
+  gate.releaseIfUp(false);
+  expect(gate.handle(1,true,false,accepts) && calls.get()==3,"keyboard rebound press");
+  expect(gate.handle(1,true,false,accepts) && calls.get()==3,"keyboard repeat cannot toggle again");
+  gate.releaseIfUp(false);
+  expect(gate.handle(1,false,true,accepts) && calls.get()==4,"quick tap consumed");
+  expect(!gate.handle(0,true,true,accepts) && calls.get()==4,"released press not carried to unrelated hold");
+  gate.releaseIfUp(false);
+  expect(!gate.handle(1,true,false,rejects) && !gate.handle(1,true,false,accepts) && calls.get()==5,"outside keyboard repeat untouched");
+  var actions=new int[3];
+  var router=new SpatialControlActions(()->{actions[0]++;return Unit.INSTANCE;},()->{actions[1]++;return Unit.INSTANCE;},()->{actions[2]++;return Unit.INSTANCE;});
+  router.perform(SpatialTile.island);expect(java.util.Arrays.equals(actions,new int[]{1,0,0}),"island action only");
+  router.perform(SpatialTile.appearance);expect(java.util.Arrays.equals(actions,new int[]{1,1,0}),"theme action only");
+  router.perform(SpatialTile.screenshot);expect(java.util.Arrays.equals(actions,new int[]{1,1,1}),"screenshot action only");
+  var state=new SpatialControlState(true,false,true,true);
+  expect(state.active(SpatialTile.island) && !state.active(SpatialTile.appearance) && state.active(SpatialTile.screenshot),"state maps real toggles");
+  var unavailable=new SpatialControlState(false,false,false,false);
+  expect(!unavailable.available(SpatialTile.island) && unavailable.available(SpatialTile.appearance) && !unavailable.available(SpatialTile.screenshot),"disabled tile cannot activate");
+  var controlFrame=Render3D.Companion.extract(CAMERA,c->{expect(layout.draw(c,anchor,1,state,SpatialTile.appearance),"all controls admitted");return Unit.INSTANCE;});
+  var plainFrame=Render3D.Companion.extract(CAMERA,c->{expect(layout.draw(c,anchor,1,state,null),"all controls admitted without hover");return Unit.INSTANCE;});
+  expect(controlFrame.getLines().isEmpty() && controlFrame.getQuads().size()>150 && controlFrame.getQuads().size()<1024,"bounded single gradient geometry material");
+  expect(controlFrame.getQuads().size()==plainFrame.getQuads().size() && !controlFrame.getQuads().equals(plainFrame.getQuads()),"hover changes color not hit geometry");
+  var cap=Render3D.Companion.extract(CAMERA,c->{
+   for(int i=0;i<Render3D.MAX_PRIMITIVES;i++) if(!c.line(A,B,C,1)) throw new AssertionError();
+   expect(!layout.draw(c,anchor,1,state,SpatialTile.appearance),"partial frame cannot publish target");return Unit.INSTANCE;
+  });
+  expect(cap.getQuads().isEmpty(),"cap bounds UI");
+ }
  static int maxGlassAlpha(){return 153;}
  static void closed(Render3D c){
   try { c.line(A,B,C,1);throw new AssertionError("canvas accepted after close"); }
@@ -158,6 +241,7 @@ class WorldRenderProbe {
    }
   }
   spatialGlass();
+  spatialControls();
   System.out.println("PASS: "+checks+" world-render checks (no visual GPU assertion)");
  }
 }

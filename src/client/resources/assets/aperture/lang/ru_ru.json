@@ -163,9 +163,13 @@
  "aperture.setup.selected": "Выбрано",
  "aperture.setup.preview": "Поиск Spotlight",
  "key.aperture.spatial_glass": "Spatial Glass",
- "aperture.gui.spatial_glass.description": "Полупрозрачная стеклянная панель в мире. Выключи и включи снова, чтобы переместить.",
+ "aperture.gui.spatial_glass.description": "Стеклянная панель с локальным управлением внешним видом. Выключи и включи снова, чтобы переместить.",
  "aperture.setting.spatial_glass.scale": "Размер",
  "aperture.setting.spatial_glass.scale.description": "Масштаб панели в мире",
  "aperture.setting.spatial_glass.opacity": "Непрозрачность",
- "aperture.setting.spatial_glass.opacity.description": "Непрозрачность стеклянной панели"
+ "aperture.setting.spatial_glass.opacity.description": "Непрозрачность стеклянной панели",
+ "aperture.setting.spatial_glass.content": "Содержимое",
+ "aperture.setting.spatial_glass.content.description": "Управление внешним видом или только стекло",
+ "aperture.setting.spatial_glass.content.option.controls": "Управление",
+ "aperture.setting.spatial_glass.content.option.glass": "Только стекло"
 }

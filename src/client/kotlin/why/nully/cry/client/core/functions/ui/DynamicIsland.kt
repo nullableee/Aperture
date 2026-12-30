@@ -86,6 +86,14 @@ class DynamicIsland:Function("Dynamic Island",Category.hud,"Live activities in a
    else -> false
   }
 
+ internal val screenshotPreviewEnabled get()=screenshots.value
+
+ internal fun toggleScreenshotPreview() {
+  val previous=screenshots.value
+  screenshots.value=!previous
+  if (!Aperture.instance.saveSettings()) screenshots.value=previous
+ }
+
  internal fun wantsScreenshotPreview():Boolean=enabled && screenshots.value && !IslandPreview.active && visible(Minecraft.getInstance())
 
  internal fun presentsTimer():Boolean=enabled && timers.value && Minecraft.getInstance().let { visible(it) && it.gui.screen()==null }
