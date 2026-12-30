@@ -3,6 +3,8 @@ package why.nully.cry.client.appkit.views
 import net.minecraft.network.chat.Component
 import why.nully.cry.client.appkit.controls.ClickSymbols
 import why.nully.cry.client.appkit.controls.SettingsControls
+import why.nully.cry.client.appkit.controls.SliderThumbMotion
+import why.nully.cry.client.appkit.controls.SliderThumbPose
 import why.nully.cry.client.appkit.layout.PanelRect
 import why.nully.cry.client.core.functions.Function
 import why.nully.cry.client.core.settings.BooleanSetting
@@ -40,6 +42,8 @@ internal class SettingsModal {
  private var current:Function?=null
  private val hovers=HashMap<ClickTarget,MotionTween>()
  private val toggles=HashMap<BooleanSetting,MotionSpring>()
+ private val sliderMotion=SliderThumbMotion()
+ private var movingSlider:FloatSetting?=null
  @Volatile private var snapshot:Snapshot?=null
  var closed=true
   private set
@@ -59,6 +63,8 @@ internal class SettingsModal {
    enabledSpring.snap(if (function?.enabled==true) 1f else 0f)
    hovers.clear()
    toggles.clear()
+   movingSlider=null
+   sliderMotion.reset()
   }
   if (function==null) { snapshot=null;choiceMenu.reset();closed=true;return }
   val closing=state.settingsClosing || state.closing
@@ -93,6 +99,14 @@ internal class SettingsModal {
   rows+=Row(null,0f,24f,emptyList(),General.enabled)
   rows+=Row(null,24f,generalH-24f,emptyList(),General.shortcut)
   val settings=function.settings.filter { it.visible }
+  val heldSlider=state.heldSlider?.setting?.takeIf { !closing && state.choiceMenu==null && !choiceMenu.active && it in settings }
+  if (heldSlider!=null && heldSlider!==movingSlider) {
+   movingSlider=heldSlider
+   sliderMotion.reset()
+  } else if (movingSlider!=null && settings.none { it===movingSlider }) {
+   movingSlider=null
+   sliderMotion.reset()
+  }
   val groupStart=generalH+19f
   var total=if (settings.isEmpty()) generalH else groupStart
   for (setting in settings) {
@@ -228,9 +242,11 @@ internal class SettingsModal {
      val track=PanelRect(r.right-pad-80f,mid-7f,80f,14f)
      val number=formatNumber(setting)
      val control=PanelRect(track.x+1f,track.y,track.w,track.h)
+     val motion=if (movingSlider===setting) sliderMotion.step(setting.fraction,heldSlider===setting,dt) else SliderThumbPose()
+     if (movingSlider===setting && heldSlider==null && motion.press==0f) movingSlider=null
      if (visible) {
       f.label(number,track.x-31f,mid,0.80f,29f,subdued,centered=true,lineCenter=true)
-      SettingsControls.slider(f,control,setting.fraction,hot(target,control),accent)
+      SettingsControls.slider(f,control,setting.fraction,hot(target,control),accent,motion)
       sliders[target]=control
      }
      action(target,control,true,radius=7f)

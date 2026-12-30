@@ -29,7 +29,7 @@ internal class ClickGuiFrame @JvmOverloads constructor(val ox:Float,val oy:Float
   data class Line(val r:PanelRect,val radius:Float,val width:Float,val color:Int):Shape
   data class Glass(val r:PanelRect,val radius:Float,val material:GlassMaterial):Shape
   data class Gradient(val r:PanelRect,val radius:Float,val top:Int,val bottom:Int):Shape
-  data class Liquid(val centerX:Float,val y:Float,val width:Float,val height:Float,val deformation:Float,val top:Int,val bottom:Int,val rim:Int):Shape
+  data class Liquid(val centerX:Float,val y:Float,val width:Float,val height:Float,val deformation:Float,val top:Int,val bottom:Int,val rim:Int,val opacity:Float):Shape
  }
  private data class Layer(val shape:Shape,val clip:PanelRect?)
  private data class Text(val value:String,val x:Float,val y:Float,val size:Float,val width:Float,val color:Int,val face:MsdfFace,val weight:Float,val centered:Boolean,val clip:PanelRect?)
@@ -47,7 +47,7 @@ internal class ClickGuiFrame @JvmOverloads constructor(val ox:Float,val oy:Float
  fun stroke(r:PanelRect,radius:Float,width:Float,color:Int) { surface+=Layer(Shape.Line(r,radius,width,color),clip) }
  fun gradient(r:PanelRect,radius:Float,top:Int,bottom:Int) { surface+=Layer(Shape.Gradient(r,radius,top,bottom),clip) }
  fun glass(r:PanelRect,radius:Float,material:GlassMaterial) { surface+=Layer(Shape.Glass(r,radius,material),clip) }
- fun liquidSelection(centerX:Float,y:Float,width:Float,height:Float,deformation:Float,top:Int,bottom:Int,rim:Int) { surface+=Layer(Shape.Liquid(centerX,y,width,height,deformation,top,bottom,rim),clip) }
+ fun liquidSelection(centerX:Float,y:Float,width:Float,height:Float,deformation:Float,top:Int,bottom:Int,rim:Int,opacity:Float=1f) { surface+=Layer(Shape.Liquid(centerX,y,width,height,deformation,top,bottom,rim,opacity),clip) }
  private fun face(size:Float,weight:MsdfWeight,rounded:Boolean=false)=when {
   rounded -> MsdfFace.rounded
   optical -> MsdfText.opticalFace(size*em,weight)
@@ -143,7 +143,7 @@ internal class ClickGuiFrame @JvmOverloads constructor(val ox:Float,val oy:Float
      val r=s.r
      canvas.glass(ox+r.x*scale,oy+r.y*scale,r.w*scale,r.h*scale,s.radius*scale,s.material.copy(opacity=s.material.opacity*alpha),power(r,s.radius))
     }
-    is Shape.Liquid -> canvas.liquidDroplet(ox+s.centerX*scale,oy+s.y*scale,s.width*scale,s.height*scale,abs(s.deformation),s.deformation,s.top,s.bottom,s.rim,opacity=alpha)
+    is Shape.Liquid -> canvas.liquidDroplet(ox+s.centerX*scale,oy+s.y*scale,s.width*scale,s.height*scale,abs(s.deformation),s.deformation,s.top,s.bottom,s.rim,opacity=alpha*s.opacity)
     is Shape.Gradient -> {
      val r=s.r
      val t=opacity(s.top,alpha)

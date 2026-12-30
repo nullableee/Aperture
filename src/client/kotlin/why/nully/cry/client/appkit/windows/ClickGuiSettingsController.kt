@@ -76,10 +76,12 @@ internal class ClickGuiSettingsController(
  private var drawnChoiceScroll=0f
  val choiceBlocking get()=choiceMenu!=null || view.choiceMenuActive
  private var slider:ClickTarget.SettingSlider?=null
+ val heldSlider get()=slider?.takeIf(::modalTarget)
  private var dirty=false
 
  fun open(fn:Function,setting:Setting<*>?):Boolean {
   dismissChoice(false)
+  slider=null
   settings=fn
   settingsClosing=false
   settingsScroll=0f

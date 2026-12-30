@@ -73,7 +73,8 @@ data class ClickGuiState(
  val quickKeys:Map<String,String> = emptyMap(),
  val choiceMenu:ChoiceSetting?=null,
  val choiceFocus:String?=null,
- val choiceScroll:Float=0f
+ val choiceScroll:Float=0f,
+ val heldSlider:ClickTarget.SettingSlider?=null
 )
 
 internal class ClickNavigation(initial:Category=Category.visual) {

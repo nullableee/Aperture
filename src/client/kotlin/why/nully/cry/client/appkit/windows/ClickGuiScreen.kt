@@ -85,7 +85,8 @@ class ClickGuiScreen internal constructor(private val launcher:ClickGui) :
    quickKeys=Aperture.instance.quickKeys.snapshot(),
    choiceMenu=modal.choiceMenu,
    choiceFocus=modal.choiceFocus,
-   choiceScroll=modal.choiceScroll
+   choiceScroll=modal.choiceScroll,
+   heldSlider=modal.heldSlider
   )
   view.frame(width,height,x,y,state)
   modal.afterChoiceFrame(state)

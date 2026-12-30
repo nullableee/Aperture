@@ -4,7 +4,33 @@ import why.nully.cry.client.appkit.layout.PanelRect
 import why.nully.cry.client.appkit.views.ClickGuiFrame
 import why.nully.cry.client.appkit.views.blend
 import why.nully.cry.client.appkit.views.opacity
+import why.nully.cry.client.graphics.animation.MotionEase
+import why.nully.cry.client.graphics.animation.MotionSpring
+import why.nully.cry.client.graphics.animation.MotionTween
+import why.nully.cry.client.graphics.animation.UiMotion
 import kotlin.math.min
+
+internal data class SliderThumbPose(val press:Float=0f,val deformation:Float=0f)
+
+internal class SliderThumbMotion {
+ private val press=MotionTween(0f,0.18f,MotionEase.outCubic)
+ private val shear=MotionSpring(0f,0.18f,1f,0.004f,0.025f)
+ private var previous=0f
+ private var wasHeld=false
+
+ fun reset() {
+  press.snap(0f);shear.snap(0f);previous=0f;wasHeld=false
+ }
+
+ fun step(fraction:Float,held:Boolean,dt:Float,reduced:Boolean=UiMotion.reduced):SliderThumbPose {
+  val value=if (fraction.isFinite()) fraction.coerceIn(0f,1f) else previous
+  val time=if (dt.isFinite()) dt.coerceIn(0f,0.06f) else 0f
+  val deformation=if (held && wasHeld && !reduced && time>0f) ((value-previous)/(time*2.7f)).coerceIn(-1f,1f) else 0f
+  previous=value;wasHeld=held
+  val progress=press.step(if (held) 1f else 0f,time,reduced).coerceIn(0f,1f)
+  return SliderThumbPose(progress,shear.step(deformation,time,reduced).coerceIn(-1f,1f)*progress)
+ }
+}
 
 internal object SettingsControls {
  private val thumb=0xfffdfdfe.toInt()
@@ -25,26 +51,39 @@ internal object SettingsControls {
   return unit((x-r.x-sliderInset(r))/sliderSpan(r))
  }
 
- fun slider(f:ClickGuiFrame,r:PanelRect,fraction:Float,hot:Float,ink:Int=f.colors.controlAccent) {
+ fun slider(f:ClickGuiFrame,r:PanelRect,fraction:Float,hot:Float,ink:Int=f.colors.controlAccent,motion:SliderThumbPose=SliderThumbPose()) {
   if (!valid(r)) return
   val t=unit(fraction)
   val alpha=(ink ushr 24)/255f
   val hover=unit(hot)
-  val h=minOf(r.h*0.24f,3.8f,2f*sliderInset(r))
-  val d=min(r.h*0.84f,2f*sliderInset(r))
+  val h=min(r.h*0.86f,2f*sliderInset(r))
+  val w=h*0.38f
+  val kh=h*0.70f
+  val margin=min(r.h*0.07f,r.w*0.10f)
   val start=r.x+sliderInset(r)
   val span=sliderSpan(r)
   val y=middle(r)
   val x=start+span*t
-  val rail=PanelRect(start-h*0.5f,y-h*0.5f,span+h,h)
+  val rail=PanelRect(r.x+margin,y-h*0.5f,r.w-margin*2f,h)
   f.fill(rail,h*0.5f,opacity(blend(f.colors.controlTrack,f.colors.controlWellHot,hover*0.22f),alpha))
   if (t>0f) {
-   val progress=PanelRect(rail.x,rail.y,span*t+h,h)
-   f.fill(progress,h*0.5f,ink)
+   val progress=PanelRect(rail.x,rail.y,rail.w*t,h)
+   f.fill(progress,min(h,progress.w)*0.5f,ink)
   }
-  val knob=PanelRect(x-d*0.5f,y-d*0.5f,d,d)
-  f.shadow(knob,d*0.5f,d*0.095f,opacity(0x50000000,alpha))
-  f.fill(knob,d*0.5f,opacity(blend(thumb,0xffffffff.toInt(),hover),alpha))
+  val press=unit(motion.press)
+  val lensW=w+h*0.58f*press
+  val lensH=kh+h*0.22f*press
+  if (press<1f) {
+   val knob=PanelRect(x-w*0.5f,y-kh*0.5f,w,kh)
+   f.shadow(knob,w*0.5f,w*0.12f,opacity(0x50000000,alpha*(1f-press)))
+   f.gradient(knob,w*0.5f,opacity(blend(thumb,0xffffffff.toInt(),hover),alpha*(1f-press)),opacity(0xffdce6f1.toInt(),alpha*(1f-press)))
+  }
+  if (press>0f) {
+   val top=if (f.colors.light) 0x70ffffff else 0x45f7fcff
+   val bottom=if (f.colors.light) 0x24d4e4f7 else 0x18425870
+   val rim=if (f.colors.light) 0xe5ffffff.toInt() else 0xcdf5f9ff.toInt()
+   f.liquidSelection(x,y-lensH*0.5f,lensW,lensH,motion.deformation,top,bottom,rim,alpha*press)
+  }
  }
 
  private fun button(f:ClickGuiFrame,r:PanelRect,hot:Float,ink:Int) {

@@ -125,6 +125,13 @@ val checkGlassTheme=tasks.register<JavaExec>("checkGlassTheme") {
  mainClass.set(layout.projectDirectory.file("tests/GlassThemeProbe.java").asFile.absolutePath)
  workingDir=layout.buildDirectory.get().asFile
 }
+val checkSettingsSlider=tasks.register<JavaExec>("checkSettingsSlider") {
+ group="verification"
+ dependsOn("clientClasses")
+ classpath=sourceSets["client"].runtimeClasspath
+ mainClass.set(layout.projectDirectory.file("tests/SettingsSliderProbe.java").asFile.absolutePath)
+ workingDir=layout.buildDirectory.get().asFile
+}
 val checkGlassBlur=tasks.register<JavaExec>("checkGlassBlur") {
  group="verification"
  dependsOn("clientClasses")
@@ -152,4 +159,4 @@ val checkWidgetLabels=tasks.register<JavaExec>("checkWidgetLabels") {
  mainClass.set(layout.projectDirectory.file("tests/WidgetLabelProbe.java").asFile.absolutePath)
  workingDir=layout.buildDirectory.get().asFile
 }
-tasks.named("check") { dependsOn(checkWorldRender,checkModuleToggle,checkAppearanceMigration,checkSystemAppearance,checkGlassTheme,checkGlassBlur,checkVanillaWidgets,checkWidgetLabels) }
+tasks.named("check") { dependsOn(checkWorldRender,checkModuleToggle,checkAppearanceMigration,checkSystemAppearance,checkGlassTheme,checkGlassBlur,checkSettingsSlider,checkVanillaWidgets,checkWidgetLabels) }
