@@ -24,13 +24,16 @@ class SystemAppearanceProbe {
   return new SystemAppearanceDetector(os,desktop,args->fixtures.get(args.getFirst()),()->Unit.INSTANCE).detect();
  }
  static final class Fixture extends Function {
-  final ExternalChoiceSetting appearance;
+  final ExternalChoiceSetting appearance,glass;
   final BooleanSetting regular;
-  Fixture(AtomicReference<String> preference,AtomicInteger writes) {
+  Fixture(AtomicReference<String> preference,AtomicReference<String> material,AtomicInteger writes) {
    super("Fixture",Category.visual);
    appearance=setting(new ExternalChoiceSetting("appearance","Appearance","system",
     List.of(new ChoiceOption("system","System"),new ChoiceOption("dark","Dark"),new ChoiceOption("light","Light")),
     "Global",preference::get,id->{writes.incrementAndGet();if(id.equals("dark"))return false;preference.set(id);return true;}),()->true);
+   glass=setting(new ExternalChoiceSetting("glass","Glass material","liquid",
+    List.of(new ChoiceOption("frosted","Frosted Glass"),new ChoiceOption("liquid","Liquid Glass")),
+    "Global",material::get,id->{writes.incrementAndGet();material.set(id);return true;}),()->true);
    regular=setting(new BooleanSetting("ordinary","Ordinary",false,""),()->true);
   }
  }
@@ -74,31 +77,50 @@ class SystemAppearanceProbe {
   expect(AppearancePreference.system.next()==AppearancePreference.dark && AppearancePreference.dark.next()==AppearancePreference.light && AppearancePreference.light.next()==AppearancePreference.system);
 
   AtomicReference<AppearancePreference> saved=new AtomicReference<>();
-  SetupSelection selection=new SetupSelection(AppearancePreference.system,p->{saved.set(p);return true;});
-  expect(selection.getSelected()==AppearancePreference.system && selection.getFocus()==SetupTarget.system);
+  AtomicReference<GlassPreference> savedGlass=new AtomicReference<>();
+  AtomicInteger attempts=new AtomicInteger();
+  SetupSelection selection=new SetupSelection(AppearancePreference.system,GlassPreference.liquid,(p,g)->{attempts.incrementAndGet();saved.set(p);savedGlass.set(g);return true;});
+  expect(selection.getSelected()==AppearancePreference.system && selection.getSelectedGlass()==GlassPreference.liquid && selection.getFocus()==SetupTarget.system);
   selection.activate(selection.horizontal(1));expect(selection.getSelected()==AppearancePreference.dark);
   selection.activate(selection.horizontal(1));expect(selection.getSelected()==AppearancePreference.light);
   selection.activate(selection.horizontal(1));expect(selection.getSelected()==AppearancePreference.system);
-  selection.down();expect(selection.getFocus()==SetupTarget.continueButton);
-  expect(selection.activate(selection.getFocus()) && saved.get()==AppearancePreference.system);
-  SetupLayout layout=SetupLayout.Companion.fit(800f,600f,0f);
-  for(var target:SetupTarget.values()){
-   var r=layout.target(target);
-   expect(layout.hit(r.getX()+r.getW()/2,r.getY()+r.getH()/2)==target);
+  selection.down();expect(selection.getFocus()==SetupTarget.liquid);
+  selection.activate(selection.horizontal(-1));expect(selection.getSelectedGlass()==GlassPreference.frosted && selection.getSelected()==AppearancePreference.system);
+  selection.up();expect(selection.getFocus()==SetupTarget.system);
+  selection.down();expect(selection.getFocus()==SetupTarget.frosted);
+  selection.down();expect(selection.getFocus()==SetupTarget.continueButton && attempts.get()==0);
+  expect(selection.horizontal(1)==SetupTarget.continueButton);
+  selection.cycle(1);expect(selection.getFocus()==SetupTarget.system);
+  selection.cycle(-1);expect(selection.getFocus()==SetupTarget.continueButton);
+  expect(selection.activate(selection.getFocus()) && saved.get()==AppearancePreference.system && savedGlass.get()==GlassPreference.frosted && attempts.get()==1);
+  SetupSelection failed=new SetupSelection(AppearancePreference.dark,GlassPreference.liquid,(p,g)->false);
+  failed.activate(SetupTarget.light);failed.activate(SetupTarget.frosted);
+  expect(!failed.activate(SetupTarget.continueButton) && failed.getError());
+  expect(failed.getSelected()==AppearancePreference.light && failed.getSelectedGlass()==GlassPreference.frosted);
+  failed.up();expect(failed.getFocus()==SetupTarget.frosted);
+  failed.activate(SetupTarget.liquid);expect(!failed.getError() && failed.getSelectedGlass()==GlassPreference.liquid);
+  for(float[] dimensions:new float[][]{{800f,600f},{320f,180f},{853f,420f}}){
+   SetupLayout layout=SetupLayout.Companion.fit(dimensions[0],dimensions[1],7f);
+   for(var target:SetupTarget.values()){
+    var r=layout.target(target);
+    expect(layout.hit(r.getX()+r.getW()/2,r.getY()+r.getH()/2)==target);
+    expect(r.getX()>=0 && r.getY()>=0 && r.getX()+r.getW()<=dimensions[0] && r.getY()+r.getH()<=dimensions[1]);
+   }
   }
 
   Path dir=Files.createTempDirectory("system-appearance-fixture-");
   try {
-   Files.writeString(dir.resolve("settings.json"),"{\"version\":1,\"functions\":{\"fixture\":{\"appearance\":\"dark\",\"ordinary\":true}}}");
-   AtomicReference<String> preference=new AtomicReference<>("light");AtomicInteger writes=new AtomicInteger();
-   Fixture fn=new Fixture(preference,writes);
+   Files.writeString(dir.resolve("settings.json"),"{\"version\":1,\"functions\":{\"fixture\":{\"appearance\":\"dark\",\"glass\":\"frosted\",\"ordinary\":true}}}");
+   AtomicReference<String> preference=new AtomicReference<>("light"),material=new AtomicReference<>("liquid");AtomicInteger writes=new AtomicInteger();
+   Fixture fn=new Fixture(preference,material,writes);
    SettingsConfig settings=new SettingsConfig(dir);
    settings.load(List.of(fn));
-   expect(writes.get()==0 && fn.appearance.getValue().equals("light") && fn.regular.getValue());
-   expect(settings.save(List.of(fn)) && !Files.readString(dir.resolve("settings.json")).contains("\"appearance\""));
+   expect(writes.get()==0 && fn.appearance.getValue().equals("light") && fn.glass.getValue().equals("liquid") && fn.regular.getValue());
+   expect(settings.save(List.of(fn)) && !Files.readString(dir.resolve("settings.json")).contains("\"appearance\"") && !Files.readString(dir.resolve("settings.json")).contains("\"glass\""));
    ChoiceMenuSelection choice=new ChoiceMenuSelection();choice.open(fn.appearance);
    expect(!choice.confirm(fn.appearance,"dark") && fn.appearance.getValue().equals("light"));
    expect(choice.confirm(fn.appearance,"system") && fn.appearance.getValue().equals("system"));
+   choice.open(fn.glass);expect(choice.confirm(fn.glass,"frosted") && fn.glass.getValue().equals("frosted"));
   } finally {try(var paths=Files.walk(dir)){
    for(Path p:paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(p);
   }}

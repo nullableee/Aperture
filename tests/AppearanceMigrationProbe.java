@@ -1,5 +1,6 @@
 import why.nully.cry.client.core.config.AppearancePreference;
 import why.nully.cry.client.core.config.AppearanceConfig;
+import why.nully.cry.client.core.config.GlassPreference;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.LinkOption;
@@ -24,12 +25,33 @@ class AppearanceMigrationProbe {
    AppearanceConfig config=new AppearanceConfig(target,legacy);
    expect(config.read()==AppearancePreference.light);
    expect(Files.readString(target).equals(ORIGINAL));
+   expect(config.readPreferences().getGlass()==GlassPreference.liquid);
    expect(Files.readString(legacy).equals(ORIGINAL));
    expect(config.write(AppearancePreference.dark) && config.read()==AppearancePreference.dark);
    expect(Files.readString(target).contains("\"future\":{\"enabled\":true}"));
    expect(Files.readString(legacy).equals(ORIGINAL));
    expect(config.read()==AppearancePreference.dark);
    expect(config.write(AppearancePreference.system) && config.read()==AppearancePreference.system);
+   expect(config.write(AppearancePreference.light,GlassPreference.frosted));
+   expect(config.readPreferences().getTheme()==AppearancePreference.light && config.readPreferences().getGlass()==GlassPreference.frosted);
+   expect(Files.readString(target).contains("\"future\":{\"enabled\":true}"));
+   expect(config.write(AppearancePreference.dark) && config.readPreferences().getGlass()==GlassPreference.frosted);
+   expect(config.write(AppearancePreference.dark,GlassPreference.liquid) && config.readPreferences().getGlass()==GlassPreference.liquid);
+   Path fresh=dir.resolve("fresh/conf.cfg");
+   AppearanceConfig first=new AppearanceConfig(fresh,null);
+   expect(first.readPreferences()==null && absent(fresh));
+   expect(first.write(AppearancePreference.system,GlassPreference.frosted));
+   expect(new AppearanceConfig(fresh,null).readPreferences().getTheme()==AppearancePreference.system
+    && new AppearanceConfig(fresh,null).readPreferences().getGlass()==GlassPreference.frosted);
+   Path otherLegacy=Files.writeString(dir.resolve("other-legacy.cfg"),"{\"theme\":\"light\",\"glass\":\"frosted\"}\n");
+   expect(new AppearanceConfig(fresh,otherLegacy).readPreferences().getTheme()==AppearancePreference.system);
+   Path migrated=dir.resolve("material-migration/conf.cfg");
+   expect(new AppearanceConfig(migrated,otherLegacy).readPreferences().getGlass()==GlassPreference.frosted
+    && Files.readString(migrated).equals(Files.readString(otherLegacy)));
+   Files.writeString(fresh,"{\"theme\":\"light\",\"glass\":\"future\"}");
+   expect(first.readPreferences().getTheme()==AppearancePreference.light && first.readPreferences().getGlass()==GlassPreference.liquid);
+   Files.writeString(fresh,"{\"theme\":\"dark\",\"glass\":true}");
+   expect(first.readPreferences().getTheme()==AppearancePreference.dark && first.readPreferences().getGlass()==GlassPreference.liquid);
    expect(Files.readString(legacy).equals(ORIGINAL));
    Files.writeString(target,"invalid");
    expect(config.read()==null && Files.readString(target).equals("invalid"));
@@ -37,7 +59,7 @@ class AppearanceMigrationProbe {
    expect(config.read()==AppearancePreference.dark && Files.readString(target).equals(DARK));
    Path blocked=Files.createDirectory(dir.resolve("blocked"));
    AppearanceConfig directory=new AppearanceConfig(blocked,legacy);
-   expect(directory.read()==null && !directory.write(AppearancePreference.dark) && Files.isDirectory(blocked));
+   expect(directory.read()==null && !directory.write(AppearancePreference.dark) && !directory.write(AppearancePreference.dark,GlassPreference.frosted) && Files.isDirectory(blocked));
    Path symlink=Files.createSymbolicLink(dir.resolve("symlink.cfg"),legacy);
    AppearanceConfig linked=new AppearanceConfig(symlink,legacy);
    expect(linked.read()==null && !linked.write(AppearancePreference.dark) && Files.isSymbolicLink(symlink));

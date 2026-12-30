@@ -28,6 +28,10 @@ enum class AppearancePreference {
  fun next()=entries[(ordinal+1)%entries.size]
 }
 
+enum class GlassPreference { frosted,liquid }
+
+internal data class AppearancePreferences(val theme:AppearancePreference,val glass:GlassPreference)
+
 internal class AppearanceConfig(private val file:Path,private val legacy:Path?=null) {
  private fun readBytes(path:Path):ByteArray? {
   return try {
@@ -41,23 +45,29 @@ internal class AppearanceConfig(private val file:Path,private val legacy:Path?=n
   catch (_:Exception) { null }
  }
 
- private fun theme(obj:JsonObject?):AppearancePreference? {
-  val field=obj?.get("theme")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString ?: return null
-  return AppearancePreference.entries.firstOrNull { it.name==field }
+ private fun field(obj:JsonObject?,name:String)=obj?.get(name)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+
+ private fun preferences(obj:JsonObject?):AppearancePreferences? {
+  val theme=AppearancePreference.entries.firstOrNull { it.name==field(obj,"theme") } ?: return null
+  val glass=GlassPreference.entries.firstOrNull { it.name==field(obj,"glass") } ?: GlassPreference.liquid
+  return AppearancePreferences(theme,glass)
  }
 
- fun read():AppearancePreference? {
-  if (!Files.notExists(file,LinkOption.NOFOLLOW_LINKS)) return theme(parse(readBytes(file)))
+ fun read():AppearancePreference?=readPreferences()?.theme
+
+ fun readPreferences():AppearancePreferences? {
+  if (!Files.notExists(file,LinkOption.NOFOLLOW_LINKS)) return preferences(parse(readBytes(file)))
   val data=legacy?.let(::readBytes) ?: return null
-  val saved=theme(parse(data)) ?: return null
+  val saved=preferences(parse(data)) ?: return null
   if (publish(data,replace=false)) return saved
-  return if (Files.notExists(file,LinkOption.NOFOLLOW_LINKS)) saved else theme(parse(readBytes(file)))
+  return if (Files.notExists(file,LinkOption.NOFOLLOW_LINKS)) saved else preferences(parse(readBytes(file)))
  }
 
- fun write(theme:AppearancePreference):Boolean {
+ @JvmOverloads fun write(theme:AppearancePreference,glass:GlassPreference?=null):Boolean {
   val obj=if (Files.notExists(file,LinkOption.NOFOLLOW_LINKS)) JsonObject()
   else parse(readBytes(file) ?: return false) ?: JsonObject()
   obj.addProperty("theme",theme.name)
+  if (glass!=null) obj.addProperty("glass",glass.name)
   val data=(obj.toString()+"\n").toByteArray(Charsets.UTF_8)
   return publish(data,replace=true)
  }
@@ -86,8 +96,9 @@ internal class AppearanceConfig(private val file:Path,private val legacy:Path?=n
 }
 
 object AppearanceStore {
- @Volatile var preference=AppearancePreference.system
-  private set
+ @Volatile private var selected=AppearancePreferences(AppearancePreference.system,GlassPreference.liquid)
+ val preference:AppearancePreference get()=selected.theme
+ val glassPreference:GlassPreference get()=selected.glass
  private val detector by lazy { SystemAppearanceDetector.host() }
  private val monitor by lazy { SystemAppearanceMonitor(detector::detect) }
  val systemAppearance:Appearance get()=monitor.last
@@ -102,8 +113,8 @@ object AppearanceStore {
 
  @Synchronized fun load() {
   if (loaded) return
-  val saved=config.read()
-  preference=saved ?: AppearancePreference.system
+  val saved=config.readPreferences()
+  selected=saved ?: AppearancePreferences(AppearancePreference.system,GlassPreference.liquid)
   configured=saved!=null
   loaded=true
   poll()
@@ -111,8 +122,18 @@ object AppearanceStore {
 
  @Synchronized fun choose(theme:AppearancePreference):Boolean {
   if (!loaded) load()
-  if (!config.write(theme)) return false
-  preference=theme
+  return choose(theme,glassPreference)
+ }
+
+ @Synchronized fun chooseGlass(glass:GlassPreference):Boolean {
+  if (!loaded) load()
+  return choose(preference,glass)
+ }
+
+ @Synchronized fun choose(theme:AppearancePreference,glass:GlassPreference):Boolean {
+  if (!loaded) load()
+  if (!config.write(theme,glass)) return false
+  selected=AppearancePreferences(theme,glass)
   configured=true
   poll()
   return true

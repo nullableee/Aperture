@@ -14,10 +14,13 @@ import why.nully.cry.client.appkit.views.SetupLabels
 import why.nully.cry.client.appkit.views.SetupTarget
 import why.nully.cry.client.core.config.AppearancePreference
 import why.nully.cry.client.core.config.AppearanceStore
+import why.nully.cry.client.core.config.GlassPreference
 import why.nully.cry.client.graphics.rendering.Render2D
 
-internal class SetupSelection(initial:AppearancePreference,private val save:(AppearancePreference)->Boolean) {
+internal class SetupSelection(initial:AppearancePreference,material:GlassPreference,private val save:(AppearancePreference,GlassPreference)->Boolean) {
  var selected=initial
+  private set
+ var selectedGlass=material
   private set
  var focus=target(initial)
   private set
@@ -26,11 +29,14 @@ internal class SetupSelection(initial:AppearancePreference,private val save:(App
 
  fun activate(target:SetupTarget):Boolean {
   focus=target
-  val preference=target.preference
-  if (preference!=null) { selected=preference;error=false }
-  else {
-   if (save(selected)) { error=false;return true }
-   error=true
+  val preference=target.preference;val glass=target.glass
+  when {
+   preference!=null -> { selected=preference;error=false }
+   glass!=null -> { selectedGlass=glass;error=false }
+   else -> {
+    if (save(selected,selectedGlass)) { error=false;return true }
+    error=true
+   }
   }
   return false
  }
@@ -41,21 +47,27 @@ internal class SetupSelection(initial:AppearancePreference,private val save:(App
  }
 
  fun horizontal(step:Int):SetupTarget {
-  val choices=SetupTarget.entries.filter { it.preference!=null }
-  val current=choices.indexOf(target(focus.preference ?: selected))
-  return choices[Math.floorMod(current+step,choices.size)]
+  if (focus==SetupTarget.continueButton) return focus
+  val choices=SetupTarget.entries.filter { if (focus.glass!=null) it.glass!=null else it.preference!=null }
+  return choices[Math.floorMod(choices.indexOf(focus)+step,choices.size)]
  }
 
- fun down() { focus=SetupTarget.continueButton }
- fun up() { focus=target(selected) }
+ fun down() {
+  focus=if (focus.preference!=null) target(selectedGlass) else SetupTarget.continueButton
+ }
+ fun up() {
+  focus=if (focus==SetupTarget.continueButton) target(selectedGlass) else target(selected)
+ }
  private fun target(value:AppearancePreference)=SetupTarget.entries.first { it.preference==value }
+ private fun target(value:GlassPreference)=SetupTarget.entries.first { it.glass==value }
 }
 
 internal class SetupAssistantScreen(private val previous:TitleScreen):Screen(text("title","Choose your appearance")) {
- private val selection=SetupSelection(AppearanceStore.preference,AppearanceStore::choose)
- private val view=SetupAssistantView(selection.selected,AppearanceStore.systemAppearance)
+ private val selection=SetupSelection(AppearanceStore.preference,AppearanceStore.glassPreference,AppearanceStore::choose)
+ private val view=SetupAssistantView(selection.selected,selection.selectedGlass,AppearanceStore.systemAppearance)
  private var keyboardFocus=false
  private val selected get()=selection.selected
+ private val selectedGlass get()=selection.selectedGlass
  private val focus get()=selection.focus
  private val error get()=selection.error
 
@@ -63,7 +75,7 @@ internal class SetupAssistantScreen(private val previous:TitleScreen):Screen(tex
 
  override fun extractRenderState(graphics:GuiGraphicsExtractor) {
   val x=graphics.mouseX().toFloat();val y=graphics.mouseY().toFloat()
-  view.frame(width,height,x,y,selected,AppearanceStore.systemAppearance)
+  view.frame(width,height,x,y,selected,selectedGlass,AppearanceStore.systemAppearance)
   if (view.hit(x,y)!=null) graphics.requestCursor(CursorTypes.POINTING_HAND)
  }
 
@@ -71,7 +83,8 @@ internal class SetupAssistantScreen(private val previous:TitleScreen):Screen(tex
   val labels=SetupLabels(text("title","Choose your appearance").string,
    text("subtitle","Choose how Aperture looks throughout the client.").string,
    text("system","System").string,text("light","Light").string,text("dark","Dark").string,text("continue","Continue").string,
-   text("error","Could not save your choice. Try again.").string,text("preview","Spotlight Search").string)
+   text("error","Could not save your choice. Try again.").string,text("preview","Spotlight Search").string,
+   text("material","Glass material").string,text("frosted","Frosted Glass").string,text("liquid","Liquid Glass").string)
   view.paint(canvas,labels,focus.takeIf { keyboardFocus },error)
  }
 
@@ -91,7 +104,7 @@ internal class SetupAssistantScreen(private val previous:TitleScreen):Screen(tex
   keyboardFocus=true
   when {
    event.isCycleFocus && !event.repeat() -> selection.cycle(if (event.hasShiftDown()) -1 else 1)
-   event.isLeft || event.isRight -> activate(selection.horizontal(if (event.isLeft) -1 else 1))
+   event.isLeft || event.isRight -> if (focus!=SetupTarget.continueButton) activate(selection.horizontal(if (event.isLeft) -1 else 1))
    event.isDown -> selection.down()
    event.isUp -> selection.up()
    event.isSelection && !event.repeat() -> activate(focus)
@@ -105,9 +118,11 @@ internal class SetupAssistantScreen(private val previous:TitleScreen):Screen(tex
    SetupTarget.system -> text("system","System")
    SetupTarget.light -> text("light","Light")
    SetupTarget.dark -> text("dark","Dark")
+   SetupTarget.frosted -> text("frosted","Frosted Glass")
+   SetupTarget.liquid -> text("liquid","Liquid Glass")
    SetupTarget.continueButton -> text("continue","Continue")
   }
-  val active=focus.preference==selected
+  val active=focus.selected(selected,selectedGlass)
   output.add(NarratedElementType.POSITION,if (active) label.copy().append(", ").append(text("selected","Selected")) else label)
   if (error) output.add(NarratedElementType.HINT,text("error","Could not save your choice. Try again."))
  }
