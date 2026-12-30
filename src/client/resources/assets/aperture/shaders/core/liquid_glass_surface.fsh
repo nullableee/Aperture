@@ -107,7 +107,7 @@ void main() {
  float spill=lighting.x*smoothstep(0.02,0.78,slope);
  vec3 tintColor=clamp(tint.rgb+(ambient-vec3(glassLuma(ambient)))*spill*0.3,0.0,1.0);
  vec3 color=mix(vec3(glassLuma(scene)),scene,optics.x)*optics.y;
- color=mix(color,tintColor,tint.a*(1.0-0.23*thickness*shoulderBand));
+ color=mix(color,tintColor,tint.a);
  color=mix(color,ambient,spill*mix(0.15,0.10,mode));
  color=glassAdapt(color,lighting.y,mode);
 
@@ -121,16 +121,17 @@ void main() {
  float inner=smoothstep(0.02,0.22,t)*(1.0-smoothstep(0.44,1.0,t));
  float faceHeight=clamp(0.5+0.5*(position.y*(1.0-0.28*tilt.y)-0.36*position.x*tilt.x),0.0,1.0);
  float shade=profile.z*(inner*(0.018+0.24*(1.0-key))+0.055*faceHeight+rim*0.08*(1.0-key));
- shade+=thickness*(0.13*shoulderBand*(1.0-key)*(1.0-key)+0.03*innerReturn*key+0.025*faceHeight*smoothstep(0.7,1.0,t));
+ shade+=thickness*(0.08*shoulderBand*(1.0-key)*(1.0-key)+0.02*innerReturn*key+0.018*faceHeight*smoothstep(0.7,1.0,t));
  color*=1.0-shade;
 
- vec3 reflected=mix(vec3(1.0),clamp(ambient*0.62+0.40,0.0,1.0),lighting.x*0.63);
- float gloss=lighting.z*shoulder*(0.012+0.11*key);
- float edgeLight=profile.z*rim*(0.14+0.92*key);
- float reflection=fresnel*(0.10+0.15*key)*(1.0-smoothstep(0.0,max(aa,min(bevel,12.0)),optical.z));
- reflection+=thickness*lens.w*(shoulderBand*(0.09+0.16*key*key)+0.09*innerReturn*(1.0-key));
- float lift=lighting.z*(1.0-faceHeight)*(0.024+0.05*thickness*smoothstep(0.68,1.0,t));
- color=mix(color,reflected,clamp(gloss+edgeLight+reflection+lift,0.0,0.72));
+ float gloss=lighting.z*shoulder*(0.008+0.025*key*key);
+ float reflection=thickness*lens.w*(shoulderBand*(0.018+0.035*key*key)+0.018*innerReturn*(1.0-key));
+ float lift=lighting.z*(1.0-faceHeight)*(0.012+0.018*thickness*smoothstep(0.68,1.0,t));
+ float sheen=clamp(gloss+reflection+lift,0.0,0.085);
+ color=color*(1.0+sheen)+(ambient-vec3(glassLuma(ambient)))*sheen*0.18;
+ vec3 reflected=clamp(color*1.40+ambient*0.12+0.035,0.0,1.0);
+ float rimLight=rim*key*key*(profile.z*0.45+fresnel*0.14);
+ color=mix(color,reflected,clamp(rimLight,0.0,0.24));
  float alpha=coverage*optics.z;
  float shadowUnder=shadow*(1.0-alpha);
  float combined=alpha+shadowUnder;

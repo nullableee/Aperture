@@ -76,11 +76,11 @@ void main() {
  float fresnel=0.035+0.965*pow(1.0-normal.z,5.0);
  float specular=illumination*(0.025+0.22*fresnel)*curvature+0.075*illumination*shoulder+0.035*against*innerReturn;
  scene*=1.0-0.085*against*shoulder;
- scene=mix(scene,vec3(1.0),specular);
+ scene*=1.0+min(specular*0.30,0.10);
  float rimWidth=max(0.60*aa,radius*0.038);
  float inner=clamp(0.5-(d+rimWidth)/aa,0.0,1.0);
  float ring=clamp(coverage-inner,0.0,coverage);
- vec4 edge=rim*(0.24+0.60*illumination);
+ vec4 edge=rim*(0.18+0.42*illumination);
  float alpha=coverage*opticalOpacity;
  fragColor=vec4((scene*(coverage-edge.a*ring)+edge.rgb*ring)*opticalOpacity,alpha);
 }
