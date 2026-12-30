@@ -146,8 +146,20 @@
  "aperture.setting.dynamic_island.stopwatch.description": "Show elapsed time from Spotlight",
  "aperture.setting.dynamic_island.notifications": "Module notifications",
  "aperture.setting.dynamic_island.notifications.description": "Show recent module toggles",
+ "aperture.setting.dynamic_island.screenshots": "Screenshot preview",
+ "aperture.setting.dynamic_island.screenshots.description": "Briefly show the saved screenshot in the island",
  "aperture.setting.dynamic_island.expandAlerts": "Expand timer alerts",
  "aperture.setting.dynamic_island.expandAlerts.description": "Expand the island when a timer completes",
  "aperture.setting.dynamic_island.music": "Now Playing",
- "aperture.setting.dynamic_island.music.description": "Show the current track from a supported local media player"
+ "aperture.setting.dynamic_island.music.description": "Show the current track from a supported local media player",
+ "aperture.setting.dynamic_island.onlineLyrics": "Online lyrics (LRCLIB)",
+ "aperture.setting.dynamic_island.onlineLyrics.description": "Send the current track title, artist, album and duration to LRCLIB to find synchronized lyrics",
+ "aperture.setup.title": "Choose your appearance",
+ "aperture.setup.subtitle": "Choose how Aperture looks throughout the client.",
+ "aperture.setup.light": "Light",
+ "aperture.setup.dark": "Dark",
+ "aperture.setup.continue": "Continue",
+ "aperture.setup.error": "Could not save your choice. Try again.",
+ "aperture.setup.selected": "Selected",
+ "aperture.setup.preview": "Spotlight Search"
 }

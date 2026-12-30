@@ -2,11 +2,13 @@ package why.nully.cry.client.appkit.views
 
 import why.nully.cry.client.appkit.activity.IslandActivity
 import why.nully.cry.client.appkit.activity.IslandKind
+import why.nully.cry.client.appkit.activity.ScreenshotPreview
 import why.nully.cry.client.appkit.activity.media.MediaTrack
 import why.nully.cry.client.appkit.activity.media.MediaAction
 import why.nully.cry.client.appkit.activity.media.MediaControls
 import why.nully.cry.client.appkit.activity.media.NowPlaying
 import why.nully.cry.client.appkit.layout.PanelRect
+import why.nully.cry.client.core.config.AppearanceStore
 import why.nully.cry.client.graphics.animation.MotionClock
 import why.nully.cry.client.graphics.animation.MotionSpring
 import why.nully.cry.client.graphics.animation.MotionSpringStyle
@@ -23,6 +25,7 @@ import kotlin.math.roundToLong
 internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Long)->Unit={ id,action,position ->
  NowPlaying.command(action,position,expectedTrackId=id)
 }) {
+ private var appearance=AppearanceStore.current
  private val clock=MotionClock()
  private val width=MotionSpring.preset(74f,MotionSpringStyle.snappy,0.36f,0.02f,0.05f)
  private val height=MotionSpring.preset(17f,MotionSpringStyle.snappy,0.36f,0.02f,0.05f)
@@ -79,15 +82,17 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
 
  fun paint(canvas:Render2D,activities:List<IslandActivity>,expanded:Boolean,showIdle:Boolean=true,now:Long=System.nanoTime()) {
   if (canvas.width<36f || canvas.height<24f) { reset();return }
+  appearance=AppearanceStore.current
   control=null
   val main=activities.firstOrNull()
   val music=main?.media
   val visible=main!=null || showIdle
   if (first && !visible) return
-  val large=expanded && main!=null
+  val large=expanded && main!=null && main.kind!=IslandKind.screenshot
   val multiple=activities.size>1
   val targetW=when {
    main==null -> 74f
+   main.kind==IslandKind.screenshot -> 152f
    large -> if (music!=null) 246f else 208f
    music!=null -> 166f
    main.kind==IslandKind.module -> (measure(main.title,10.5f)+measure(main.value,10f)+51f).coerceIn(112f,188f)
@@ -95,6 +100,7 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
   }
   val targetH=when {
    main==null -> 17f
+   main.kind==IslandKind.screenshot -> 52f
    large -> if (music!=null) if (multiple) 186f else 169f else if (multiple) 88f else 73f
    music!=null -> 31f
    else -> 27f
@@ -130,7 +136,9 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
    val blend=((h/factor-29f)/32f).coerceIn(0f,1f)
    content.paint { item,alpha ->
     val media=item.media
-    if (media!=null) {
+    if (item.kind==IslandKind.screenshot) {
+     if (ScreenshotPreview.current(now)?.id==item.id) screenshotContent(this,r,item,factor,alpha*visibility)
+    } else if (media!=null) {
      val phase=((rawH-33f)/53f).coerceIn(0f,1f)
      if (phase<0.98f) musicCompact(this,r,media,factor,(1f-phase)*alpha*visibility,now)
      if (phase>0.02f) musicExpanded(this,r,media,factor,phase*alpha*visibility,now)
@@ -140,7 +148,7 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
     }
    }
    val rowY=if (music!=null) 173f else 73f
-   if (blend>0.02f && rawH>=rowY+6f) expandedSecondary.paint { item,alpha ->
+   if (main?.kind!=IslandKind.screenshot && blend>0.02f && rawH>=rowY+6f) expandedSecondary.paint { item,alpha ->
     expandedRow(this,r,item,factor,blend*alpha*visibility,rowY)
    }
    if (large && music!=null && content.currentOpacity>=0.8f && rawH>=114f && rawW>=210f) control=MusicControls(r,factor,music.id,music.durationMs,music.controls)
@@ -156,9 +164,24 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
  }
 
  private fun surface(c:Render2D,r:PanelRect,radius:Float,alpha:Float) {
-  c.shadow(r.x,r.y+0.9f,r.w,r.h,radius,2.4f,opacity(0x43000000,alpha),2f)
-  c.roundedRect(r.x,r.y,r.w,r.h,radius,opacity(0xff080808.toInt(),alpha))
-  c.stroke(r.x,r.y,r.w,r.h,radius,0.55f,opacity(0x28ffffff,alpha))
+  c.shadow(r.x,r.y+0.9f,r.w,r.h,radius,2.4f,opacity(tone(0x43000000,0x38000000),alpha),2f)
+  c.roundedRect(r.x,r.y,r.w,r.h,radius,opacity(tone(0xff080808.toInt(),0xfffafafd.toInt()),alpha))
+  c.stroke(r.x,r.y,r.w,r.h,radius,0.55f,opacity(tone(0x28ffffff,0x26000000),alpha))
+ }
+
+ private fun screenshotContent(c:Render2D,r:PanelRect,item:IslandActivity,s:Float,alpha:Float) {
+  val image=item.thumbnail ?: return
+  if (r.h<24f*s || alpha<=0f) return
+  val availableW=72f*s
+  val availableH=min(38f*s,r.h-10f*s)
+  val ratio=min(availableW/image.width,availableH/image.height)
+  val w=image.width*ratio;val h=image.height*ratio
+  val x=r.x+7f*s+(availableW-w)*0.5f
+  val y=r.y+(r.h-h)*0.5f
+  c.artwork(image,x,y,w,h,4f*s,alpha)
+  val textX=r.x+84f*s
+  label(c,item.title,textX,r.y+r.h*0.5f-6f*s,10f,s,opacity(tone(0xfff8f8fa.toInt(),0xff1d1d1f.toInt()),alpha),r.right-6f*s-textX,MsdfWeight.semibold)
+  label(c,item.detail,textX,r.y+r.h*0.5f+7f*s,9f,s,opacity(tone(0xffb7b7bd.toInt(),0xff53535a.toInt()),alpha),r.right-6f*s-textX)
  }
 
  private fun compact(c:Render2D,r:PanelRect,item:IslandActivity,s:Float,alpha:Float) {
@@ -170,8 +193,8 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
   val valueWidth=measure(item.value,valueSize)*s
   val vx=r.right-9f*s-valueWidth
   if (vx>r.x+25f*s) {
-   label(c,item.value,vx,cy,valueSize,s,opacity(if (item.kind==IslandKind.module) color else 0xfff8f8fa.toInt(),alpha),valueWidth+1f)
-   label(c,item.title,r.x+25f*s,cy,9.5f,s,opacity(0xffb7b7bd.toInt(),alpha),(vx-r.x-29f*s).coerceAtLeast(0f))
+   label(c,item.value,vx,cy,valueSize,s,opacity(if (item.kind==IslandKind.module) color else tone(0xfff8f8fa.toInt(),0xff1d1d1f.toInt()),alpha),valueWidth+1f)
+   label(c,item.title,r.x+25f*s,cy,9.5f,s,opacity(tone(0xffb7b7bd.toInt(),0xff53535a.toInt()),alpha),(vx-r.x-29f*s).coerceAtLeast(0f))
   }
  }
 
@@ -181,17 +204,17 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
   val y=r.y+15f*s
   val color=accent(item)
   icon(c,x+6f*s,y,13f*s,item,alpha)
-  label(c,item.title,x+18f*s,y,11f,s,opacity(0xfff7f7f9.toInt(),alpha),r.w-54f*s,MsdfWeight.semibold)
+  label(c,item.title,x+18f*s,y,11f,s,opacity(tone(0xfff7f7f9.toInt(),0xff17171a.toInt()),alpha),r.w-54f*s,MsdfWeight.semibold)
   val module=item.kind==IslandKind.module
   val valueWidth=measure(item.value,if (module) 17f else 24f,MsdfWeight.medium)*s
   val detailWidth=r.w-36f*s-valueWidth
-  label(c,item.detail,x,r.y+37f*s,10f,s,opacity(0xffa4a4ab.toInt(),alpha),detailWidth)
+  label(c,item.detail,x,r.y+37f*s,10f,s,opacity(tone(0xffa4a4ab.toInt(),0xff5d5d65.toInt()),alpha),detailWidth)
   val vx=r.right-13f*s-valueWidth
   label(c,item.value,max(x,vx),r.y+38f*s,if (module) 17f else 24f,s,opacity(color,alpha),r.right-12f*s-max(x,vx),MsdfWeight.medium)
   if (item.progress!=null && r.h>=59f*s) {
    val barW=(r.w-26f*s).coerceAtLeast(0f)
    val by=r.y+55f*s
-   c.roundedRect(x,by,barW,3f*s,1.5f*s,opacity(0xff35353b.toInt(),alpha))
+   c.roundedRect(x,by,barW,3f*s,1.5f*s,opacity(tone(0xff35353b.toInt(),0xffd8d8df.toInt()),alpha))
    val fill=barW*item.progress.coerceIn(0f,1f)
    if (fill>0f) c.roundedRect(x,by,fill,3f*s,1.5f*s,opacity(color,alpha))
   }
@@ -200,24 +223,29 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
  private fun expandedRow(c:Render2D,r:PanelRect,next:IslandActivity,s:Float,alpha:Float,rowY:Float) {
   val x=r.x+13f*s
   val cy=r.y+rowY*s
-  c.roundedRect(x,r.y+(rowY-9f)*s,r.w-26f*s,0.5f*s,0.25f*s,opacity(0x30ffffff,alpha))
+  c.roundedRect(x,r.y+(rowY-9f)*s,r.w-26f*s,0.5f*s,0.25f*s,opacity(tone(0x30ffffff,0x24000000),alpha))
   icon(c,x+5f*s,cy,10f*s,next,alpha)
   val valueW=measure(next.value,9f)*s
-  label(c,next.title,x+14f*s,cy,9f,s,opacity(0xffc7c7cc.toInt(),alpha),r.w-43f*s-valueW)
+  label(c,next.title,x+14f*s,cy,9f,s,opacity(tone(0xffc7c7cc.toInt(),0xff45454d.toInt()),alpha),r.w-43f*s-valueW)
   label(c,next.value,r.right-13f*s-valueW,cy,9f,s,opacity(accent(next),alpha),valueW+1f)
  }
 
  private fun accent(item:IslandActivity)=when (item.kind) {
-  IslandKind.timer -> 0xffffb343.toInt()
-  IslandKind.stopwatch -> if (item.active) 0xff64db87.toInt() else 0xff8e8e93.toInt()
-  IslandKind.module -> if (item.active) 0xff65d88d.toInt() else 0xff8e8e93.toInt()
-  IslandKind.music -> 0xffe6e5e9.toInt()
+  IslandKind.timer -> tone(0xffffb343.toInt(),0xff9a5000.toInt())
+  IslandKind.stopwatch -> if (item.active) tone(0xff64db87.toInt(),0xff14733d.toInt()) else tone(0xff8e8e93.toInt(),0xff66666d.toInt())
+  IslandKind.module -> if (item.active) tone(0xff65d88d.toInt(),0xff14733d.toInt()) else tone(0xff8e8e93.toInt(),0xff66666d.toInt())
+  IslandKind.music -> tone(0xffe6e5e9.toInt(),0xff313138.toInt())
+  IslandKind.screenshot -> tone(0xff65d88d.toInt(),0xff14733d.toInt())
  }
 
  private fun icon(c:Render2D,x:Float,y:Float,size:Float,item:IslandActivity,a:Float) {
   val color=opacity(accent(item),a)
   val k=size/12f
   val ringR=4.8f*k
+  if (item.kind==IslandKind.screenshot) {
+   item.thumbnail?.let { c.artwork(it,x-size*0.5f,y-size*0.5f,size,size,size*0.22f,a) }
+   return
+  }
   if (item.kind==IslandKind.music) {
    val track=item.media
    if (track!=null) cover(c,track,x-size*0.5f,y-size*0.5f,size,size*0.25f,a) else musicNote(c,x,y,size,color)
@@ -251,9 +279,9 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
   cover(c,track,r.x+6f*s,cy-10f*s,20f*s,5f*s,alpha)
   val left=r.x+32f*s
   val available=r.w-60f*s
-  label(c,track.title,left,cy-4.1f*s,10f,s,opacity(0xfff1f1f4.toInt(),alpha),available,MsdfWeight.medium)
+  label(c,track.title,left,cy-4.1f*s,10f,s,opacity(tone(0xfff1f1f4.toInt(),0xff252529.toInt()),alpha),available,MsdfWeight.medium)
   val subtitle=track.artist.ifBlank { track.album }
-  label(c,subtitle,left,cy+6.6f*s,8f,s,opacity(0xffa4a4ab.toInt(),alpha),available)
+  label(c,subtitle,left,cy+6.6f*s,8f,s,opacity(tone(0xffa4a4ab.toInt(),0xff5d5d65.toInt()),alpha),available)
   waveform(c,r.right-19f*s,cy,track.playing,s,alpha,now)
  }
 
@@ -264,25 +292,25 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
   val textX=x+coverSize+10f*s
   val available=r.right-textX-14f*s
   cover(c,track,x,r.y+12f*s,coverSize,9f*s,alpha)
-  label(c,track.title,textX,r.y+20f*s,14f,s,opacity(0xfff7f7f9.toInt(),alpha),available,MsdfWeight.semibold)
-  label(c,track.artist,textX,r.y+34f*s,10.5f,s,opacity(0xffb7b7bd.toInt(),alpha),available)
-  if (track.album.isNotBlank()) label(c,track.album,textX,r.y+46f*s,8.5f,s,opacity(0xff8f8f95.toInt(),alpha),available)
+  label(c,track.title,textX,r.y+20f*s,14f,s,opacity(tone(0xfff7f7f9.toInt(),0xff17171a.toInt()),alpha),available,MsdfWeight.semibold)
+  label(c,track.artist,textX,r.y+34f*s,10.5f,s,opacity(tone(0xffb7b7bd.toInt(),0xff53535a.toInt()),alpha),available)
+  if (track.album.isNotBlank()) label(c,track.album,textX,r.y+46f*s,8.5f,s,opacity(tone(0xff8f8f95.toInt(),0xff66666d.toInt()),alpha),available)
   val position=track.position(now)
   val duration=track.durationMs
   val barW=(r.w-28f*s).coerceAtLeast(0f)
   if (r.h>=69f*s) {
    val by=r.y+59f*s
-   c.roundedRect(x,by,barW,3f*s,1.5f*s,opacity(0xff34343b.toInt(),alpha))
+   c.roundedRect(x,by,barW,3f*s,1.5f*s,opacity(tone(0xff34343b.toInt(),0xffd8d8df.toInt()),alpha))
    if (duration>0L) {
     val progress=(position.toDouble()/duration).coerceIn(0.0,1.0).toFloat()
-    if (progress>0f) c.roundedRect(x,by,barW*progress,3f*s,1.5f*s,opacity(0xffd5d5da.toInt(),alpha))
-    if (track.controls.seek) c.circle(x+barW*progress,by+1.5f*s,2.4f*s,opacity(0xfff5f5f8.toInt(),alpha))
+    if (progress>0f) c.roundedRect(x,by,barW*progress,3f*s,1.5f*s,opacity(tone(0xffd5d5da.toInt(),0xff5b5b65.toInt()),alpha))
+    if (track.controls.seek) c.circle(x+barW*progress,by+1.5f*s,2.4f*s,opacity(tone(0xfff5f5f8.toInt(),0xff29292e.toInt()),alpha))
    }
    val elapsed=formatTime(position)
    val leftTime=if (duration>0L) "-"+formatTime((duration-position).coerceAtLeast(0L)) else "--:--"
    val rightW=measure(leftTime,8.5f)*s
-   label(c,elapsed,x,r.y+71f*s,8.5f,s,opacity(0xffa8a8af.toInt(),alpha),barW*0.5f)
-   label(c,leftTime,r.right-14f*s-rightW,r.y+71f*s,8.5f,s,opacity(0xffa8a8af.toInt(),alpha),rightW+1f)
+   label(c,elapsed,x,r.y+71f*s,8.5f,s,opacity(tone(0xffa8a8af.toInt(),0xff5a5a62.toInt()),alpha),barW*0.5f)
+   label(c,leftTime,r.right-14f*s-rightW,r.y+71f*s,8.5f,s,opacity(tone(0xffa8a8af.toInt(),0xff5a5a62.toInt()),alpha),rightW+1f)
   }
   if (r.h>=108f*s) {
    val mid=r.x+r.w*0.5f
@@ -321,15 +349,15 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
    val envelope=if (playing) 3.4f+5.4f*(0.5f+0.5f*sin(phase+i*1.17).toFloat()) else 2f
    val h=envelope*s
    val bx=x+(i-2)*3f*s
-   c.roundedRect(bx-0.8f*s,y-h*0.5f,1.6f*s,h,0.8f*s,opacity(0xffcdccd2.toInt(),alpha))
+   c.roundedRect(bx-0.8f*s,y-h*0.5f,1.6f*s,h,0.8f*s,opacity(tone(0xffcdccd2.toInt(),0xff42424a.toInt()),alpha))
   }
  }
 
  private fun transport(c:Render2D,x:Float,y:Float,s:Float,action:MediaAction,playing:Boolean,a:Float) {
-  val color=opacity(0xfff5f5f8.toInt(),a)
+  val color=opacity(tone(0xfff5f5f8.toInt(),0xff29292e.toInt()),a)
   if (action==MediaAction.playPause) {
-   c.circle(x,y,15f*s,opacity(0xfff1f1f4.toInt(),a))
-   val dark=opacity(0xff141416.toInt(),a)
+   c.circle(x,y,15f*s,opacity(tone(0xfff1f1f4.toInt(),0xff252529.toInt()),a))
+   val dark=opacity(tone(0xff141416.toInt(),0xfff5f5f8.toInt()),a)
    if (playing) {
     c.roundedRect(x-4f*s,y-5.3f*s,2.7f*s,10.6f*s,0.8f*s,dark)
     c.roundedRect(x+1.3f*s,y-5.3f*s,2.7f*s,10.6f*s,0.8f*s,dark)
@@ -374,10 +402,10 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
   val x=r.x+14f*s
   val w=r.w-28f*s
   val top=r.y+112f*s
-  c.roundedRect(x,top,w,0.6f*s,0.3f*s,opacity(0x24ffffff,a))
+  c.roundedRect(x,top,w,0.6f*s,0.3f*s,opacity(tone(0x24ffffff,0x20000000),a))
   if (track.lyrics.isEmpty()) {
-   label(c,"No synced lyrics",x,r.y+133f*s,10f,s,opacity(0xff8e8e93.toInt(),a),w)
-   label(c,"Add a local LRC file",x,r.y+147f*s,8.5f,s,opacity(0xff626268.toInt(),a),w)
+   label(c,"No synced lyrics",x,r.y+133f*s,10f,s,opacity(tone(0xff8e8e93.toInt(),0xff66666d.toInt()),a),w)
+   label(c,"Try another version or a local LRC",x,r.y+147f*s,8.5f,s,opacity(tone(0xff626268.toInt(),0xff6b6b72.toInt()),a),w)
    return
   }
   val index=if (lyricTrack==track.id) lyricIndex else activeLyric(track,position)
@@ -388,7 +416,7 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
     val distance=i-scroll
     val cy=r.y+(137f+distance*14f)*s
     val active=if (index<0) 0f else (1f-abs(distance)).coerceIn(0f,1f)
-    val color=blend(0xff77777f.toInt(),0xfff7f7f9.toInt(),active)
+    val color=blend(tone(0xff77777f.toInt(),0xff626269.toInt()),tone(0xfff7f7f9.toInt(),0xff17171a.toInt()),active)
     val edge=(1f-(abs(distance)-1f).coerceIn(0f,1f)).coerceIn(0f,1f)
     if (edge>0.01f) label(this,track.lyrics[i].text,x,cy,11f,s,opacity(color,a*edge),w,MsdfWeight.medium)
    }
@@ -402,6 +430,8 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
   val seconds=(total%60L).toString().padStart(2,'0')
   return if (hours>0L) "$hours:${minutes.toString().padStart(2,'0')}:$seconds" else "$minutes:$seconds"
  }
+
+ private fun tone(dark:Int,light:Int)=appearance.color(dark,light)
 
  private fun measure(text:String,size:Float,weight:MsdfWeight=MsdfWeight.regular)=MsdfText.measure(text,size,MsdfText.opticalFace(size,weight))
  private fun label(c:Render2D,text:String,x:Float,cy:Float,size:Float,s:Float,color:Int,maxWidth:Float,weight:MsdfWeight=MsdfWeight.regular) {

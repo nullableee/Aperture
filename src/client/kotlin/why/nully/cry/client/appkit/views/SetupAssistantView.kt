@@ -1,0 +1,175 @@
+package why.nully.cry.client.appkit.views
+
+import why.nully.cry.client.appkit.layout.PanelRect
+import why.nully.cry.client.core.config.Appearance
+import why.nully.cry.client.graphics.animation.MotionClock
+import why.nully.cry.client.graphics.animation.MotionSpring
+import why.nully.cry.client.graphics.animation.MotionSpringStyle
+import why.nully.cry.client.graphics.rendering.Render2D
+import why.nully.cry.client.graphics.rendering.text.MsdfText
+import why.nully.cry.client.graphics.rendering.text.MsdfWeight
+import kotlin.math.min
+
+internal enum class SetupTarget { light,dark,continueButton }
+
+internal data class SetupLabels(val title:String,val subtitle:String,val light:String,val dark:String,val continueText:String,
+ val error:String,val preview:String)
+
+internal data class SetupLayout(val x:Float,val y:Float,val scale:Float) {
+ fun rect(x:Float,y:Float,w:Float,h:Float)=PanelRect(this.x+x*scale,this.y+y*scale,w*scale,h*scale)
+ fun target(value:SetupTarget):PanelRect=when (value) {
+  SetupTarget.light -> rect(25f,99f,137f,112f)
+  SetupTarget.dark -> rect(178f,99f,137f,112f)
+  SetupTarget.continueButton -> rect(114f,229f,112f,25f)
+ }
+ fun hit(x:Float,y:Float)=SetupTarget.entries.firstOrNull { target(it).contains(x,y) }
+ companion object {
+  const val width=340f
+  const val height=270f
+  fun fit(w:Float,h:Float,offset:Float=0f):SetupLayout {
+   val s=min(1f,min((w-12f).coerceAtLeast(1f)/width,(h-12f).coerceAtLeast(1f)/height))
+   return SetupLayout((w-width*s)*0.5f,(h-height*s)*0.5f+offset*s,s)
+  }
+ }
+}
+
+internal class SetupAssistantView(initial:Appearance) {
+ private val clock=MotionClock()
+ private val entrance=MotionSpring.preset(0f,MotionSpringStyle.smooth,0.28f)
+ private val appearance=MotionSpring.preset(if (initial==Appearance.dark) 1f else 0f,MotionSpringStyle.smooth,0.35f)
+ private val left=MotionSpring.preset(if (initial==Appearance.light) 1f else 0f,MotionSpringStyle.snappy,0.22f)
+ private val right=MotionSpring.preset(if (initial==Appearance.dark) 1f else 0f,MotionSpringStyle.snappy,0.22f)
+ private var layout:SetupLayout?=null
+ private var selected=initial
+ private var hovered:SetupTarget?=null
+
+ fun frame(width:Int,height:Int,x:Float,y:Float,value:Appearance) {
+  val dt=clock.tick().coerceAtMost(0.1f)
+  selected=value
+  entrance.step(1f,dt)
+  appearance.step(if (value==Appearance.dark) 1f else 0f,dt)
+  left.step(if (value==Appearance.light) 1f else 0f,dt)
+  right.step(if (value==Appearance.dark) 1f else 0f,dt)
+  layout=SetupLayout.fit(width.toFloat(),height.toFloat(),(1f-entrance.progress)*7f)
+  hovered=layout?.hit(x,y)
+ }
+
+ fun hit(x:Float,y:Float)=layout?.hit(x,y)
+
+ fun paint(canvas:Render2D,labels:SetupLabels,focus:SetupTarget?,error:Boolean) {
+  val dark=appearance.progress
+  val backdropTop=blend(0xffe6edf7.toInt(),0xff171c29.toInt(),dark)
+  val backdropBottom=blend(0xffcbd9ed.toInt(),0xff0a0c12.toInt(),dark)
+  canvas.gradientRect(0f,0f,canvas.width,canvas.height,backdropTop,backdropTop,backdropBottom,backdropBottom)
+  val l=layout ?: SetupLayout.fit(canvas.width,canvas.height)
+  val f=Surface(canvas,l,entrance.progress)
+  val panel=blend(0xfff8f9fc.toInt(),0xff24262c.toInt(),dark)
+  val edge=blend(0xffe2e5eb.toInt(),0xff3d4048.toInt(),dark)
+  val title=blend(0xff181b22.toInt(),0xfff5f6fa.toInt(),dark)
+  val subtle=blend(0xff626976.toInt(),0xffb5b8c2.toInt(),dark)
+  f.shadow(0f,0f,340f,270f,16f,15f,0x33101930)
+  f.fill(0f,0f,340f,270f,16f,panel)
+  f.stroke(0f,0f,340f,270f,16f,0.65f,edge)
+  f.gradient(153f,19f,34f,34f,10f,0xffa5d0ff.toInt(),0xff326dda.toInt(),0xff3054b5.toInt(),0xff7da7eb.toInt())
+  f.stroke(153f,19f,34f,34f,10f,0.55f,0x88ffffff.toInt())
+  f.arc(170f,36f,9f,1.1f,-0.75f,4.35f,0xfff5f8ff.toInt())
+  f.arc(170f,36f,5.5f,1.1f,0.6f,4.35f,0xfff5f8ff.toInt())
+  f.circle(170f,36f,1.6f,0xffffffff.toInt())
+  f.text(labels.title,170f,68f,16f,300f,title,MsdfWeight.semibold)
+  f.text(labels.subtitle,170f,85f,9.3f,294f,subtle)
+  option(f,SetupTarget.light,25f,false,labels.light,labels.preview,left.progress,title,subtle,focus)
+  option(f,SetupTarget.dark,178f,true,labels.dark,labels.preview,right.progress,title,subtle,focus)
+  if (error) f.text(labels.error,170f,221f,8.5f,300f,blend(0xffb32624.toInt(),0xffffada9.toInt(),dark))
+  val button=SetupTarget.continueButton
+  if (focus==button) f.stroke(111.5f,226.5f,117f,30f,10f,1.15f,0xff77baff.toInt())
+  val a=if (hovered==button) 0xff438fff.toInt() else 0xff0879ef.toInt()
+  val b=if (hovered==button) 0xff256ee9.toInt() else 0xff0868db.toInt()
+  f.gradient(114f,229f,112f,25f,8f,a,a,b,b)
+  f.text(labels.continueText,170f,241.5f,10.5f,100f,0xffffffff.toInt(),MsdfWeight.medium)
+ }
+
+ private fun option(f:Surface,target:SetupTarget,x:Float,dark:Boolean,label:String,placeholder:String,progress:Float,title:Int,subtle:Int,focus:SetupTarget?) {
+  val hover=hovered==target
+  val active=progress.coerceIn(0f,1f)
+  if (hover) f.fill(x,99f,137f,112f,9f,0x119091a0)
+  f.stroke(x+0.5f,99.5f,136f,89f,8f,1.1f,blend(0x446e778b,0xff1683ff.toInt(),active))
+  if (focus==target) f.stroke(x-2f,97f,141f,94f,10f,1f,0xff74b7ff.toInt())
+  preview(f,x+4f,103f,129f,82f,dark,placeholder)
+  val cy=199f
+  f.text(label,x+68.5f,cy,10.7f,120f,if (active>0.5f) title else subtle,MsdfWeight.medium)
+  if (active>0.001f) {
+   val cx=x+122f
+   f.circle(cx,176.5f,7f,opacity(0xff1683ff.toInt(),active))
+   f.line(cx-2.8f,176.5f,cx-0.8f,178.5f,1.1f,opacity(0xffffffff.toInt(),active))
+   f.line(cx-0.8f,178.5f,cx+3f,174.8f,1.1f,opacity(0xffffffff.toInt(),active))
+  }
+ }
+
+ private fun preview(f:Surface,x:Float,y:Float,w:Float,h:Float,dark:Boolean,placeholder:String) {
+  val top=if (dark) 0xff283a57.toInt() else 0xffb2d8fa.toInt()
+  val bottom=if (dark) 0xff102039.toInt() else 0xff70a9dd.toInt()
+  f.gradient(x,y,w,h,5f,top,top,bottom,bottom)
+  f.gradient(x+9f,y+14f,111f,61f,6f,
+   if (dark) 0xff35383f.toInt() else 0xfff8f9fc.toInt(),
+   if (dark) 0xff35383f.toInt() else 0xfff8f9fc.toInt(),
+   if (dark) 0xff25272d.toInt() else 0xffe9ebf0.toInt(),
+   if (dark) 0xff25272d.toInt() else 0xffe9ebf0.toInt())
+  val foreground=if (dark) 0xffaeb2be.toInt() else 0xff78808d.toInt()
+  val line=if (dark) 0xff444852.toInt() else 0xffcfd5df.toInt()
+  val side=if (dark) 0xff292f3b.toInt() else 0xffdce7f3.toInt()
+  f.fill(x+11f,y+16f,32f,57f,4f,side)
+  for ((i,c) in listOf(0xffff605c.toInt(),0xffffca42.toInt(),0xff32c751.toInt()).withIndex()) f.circle(x+15.5f+5.4f*i,y+20.5f,1.6f,c)
+  f.fill(x+15f,y+26f,24f,6f,2f,if (dark) 0xff454b58.toInt() else 0xffc1d0e1.toInt())
+  for (i in 0..3) {
+   val dy=y+36f+8f*i
+   if (i==1) f.fill(x+13f,dy-1f,28f,6f,2f,if (dark) 0xff326db0.toInt() else 0xff84baef.toInt())
+   f.fill(x+16f,dy,4f,4f,1f,if (i==1) 0xffe6f4ff.toInt() else foreground)
+   f.fill(x+23f,dy+1f,14f,2f,1f,if (i==1) 0xffe6f4ff.toInt() else line)
+  }
+  f.fill(x+49f,y+20f,31f,3.8f,1.6f,foreground)
+  f.fill(x+49f,y+29f,64f,11f,3f,if (dark) 0xff3e414a.toInt() else 0xffe2e5ec.toInt())
+  f.fill(x+49f,y+44f,64f,23f,3f,if (dark) 0xff3e414a.toInt() else 0xffe2e5ec.toInt())
+  for (i in 0..1) {
+   f.fill(x+53f,y+49f+10f*i,27f,2f,1f,foreground)
+   f.fill(x+95f,y+47f+10f*i,14f,6f,3f,if (i==0) 0xff1683ff.toInt() else line)
+   f.circle(x+(if (i==0) 105.5f else 98.5f),y+50f+10f*i,2.1f,0xfff5f6fa.toInt())
+  }
+  val glass=if (dark) 0xf2252730.toInt() else 0xf2f9fbff.toInt()
+  f.shadow(x+24f,y+8f,81f,10f,5f,2.5f,0x44132340)
+  f.fill(x+24f,y+8f,81f,10f,5f,glass)
+  f.stroke(x+24f,y+8f,81f,10f,5f,0.45f,if (dark) 0xff838896.toInt() else 0xffe3e7ed.toInt())
+  f.arc(x+30f,y+12.4f,2f,0.55f,0f,6.283f,foreground)
+  f.line(x+31.5f,y+14f,x+33f,y+15.4f,0.55f,foreground)
+  f.text(placeholder,x+68f,y+13f,4.7f,65f,foreground)
+ }
+
+ private class Surface(val canvas:Render2D,val l:SetupLayout,val alpha:Float) {
+  private val s=l.scale
+  private fun color(value:Int)=opacity(value,alpha)
+  fun fill(x:Float,y:Float,w:Float,h:Float,r:Float,c:Int) {
+   val p=l.rect(x,y,w,h);canvas.squircle(p.x,p.y,p.w,p.h,r*s,color(c))
+  }
+  fun stroke(x:Float,y:Float,w:Float,h:Float,r:Float,th:Float,c:Int) {
+   val p=l.rect(x,y,w,h);canvas.stroke(p.x,p.y,p.w,p.h,r*s,th*s,color(c),4f)
+  }
+  fun gradient(x:Float,y:Float,w:Float,h:Float,r:Float,tl:Int,tr:Int,br:Int,bl:Int) {
+   val p=l.rect(x,y,w,h);canvas.gradientRect(p.x,p.y,p.w,p.h,color(tl),color(tr),color(br),color(bl),r*s,4f)
+  }
+  fun shadow(x:Float,y:Float,w:Float,h:Float,r:Float,sigma:Float,c:Int) {
+   val p=l.rect(x,y,w,h);canvas.shadow(p.x,p.y,p.w,p.h,r*s,sigma*s,color(c),4f)
+  }
+  fun circle(x:Float,y:Float,r:Float,c:Int)=canvas.circle(l.x+x*s,l.y+y*s,r*s,color(c))
+  fun arc(x:Float,y:Float,r:Float,th:Float,start:Float,sweep:Float,c:Int)=canvas.arc(l.x+x*s,l.y+y*s,r*s,th*s,start,sweep,color(c))
+  fun line(x1:Float,y1:Float,x2:Float,y2:Float,th:Float,c:Int)=canvas.line(l.x+x1*s,l.y+y1*s,l.x+x2*s,l.y+y2*s,th*s,color(c))
+  fun text(value:String,cx:Float,cy:Float,size:Float,max:Float,c:Int,weight:MsdfWeight=MsdfWeight.regular) {
+   val face=MsdfText.opticalFace(size,weight)
+   val nominal=MsdfText.measure(value,size,face)
+   val finalSize=if (nominal>max) size*max/nominal else size
+   val px=finalSize*s
+   val width=MsdfText.measure(value,px,face)
+   val height=MsdfText.lineHeight(px,face)
+   val bias=if (weight==MsdfWeight.semibold) 0.007f else 0.009f
+   canvas.text(value,l.x+cx*s-width*0.5f,l.y+cy*s-height*0.5f,px,color(c),face,bias)
+  }
+ }
+}

@@ -10,6 +10,18 @@ Requires JDK 25.
 ./gradlew build
 ```
 
+## First launch and appearance
+
+On the first visit to the Minecraft title screen, Aperture displays a Setup Assistant with a preview of the light and dark appearances. Choose one and continue. The selection applies to all Aperture UI, including Spotlight, module settings and Dynamic Island. The native Minecraft UI is unchanged.
+
+The assistant saves only the appearance in `conf.cfg` inside the current game directory (`run/conf.cfg` for the development client):
+
+```json
+{"theme":"dark"}
+```
+
+The available values are `light` and `dark`. The file is created when the choice is confirmed; a missing or invalid file triggers Setup Assistant on the next launch. Edit the file while the client is closed to change the theme, or remove it to repeat initial setup.
+
 ## 2D rendering
 
 The canvas uses Minecraft's RenderPipeline and RenderPearl device API on both Vulkan and OpenGL. Hook an enabled function into Orbit using `EventRender2D` (above the vanilla GUI) or `EventBackdrop2D` (below it). The canvas is scoped to the event callback and uses logical GUI coordinates and ARGB colors.
@@ -65,7 +77,7 @@ Press **Right Shift** in-game to open Aperture's Spotlight palette. Its resting 
 - **Ctrl+3 / Actions:** timer, stopwatch, clock, calculator and offline unit conversion. For example, `timer 5m`, `tm 90s`, `sw`, `2*(3+4)`, `10 km to mi`, `20 C to F`. Timer notifications stay inside Minecraft and work when Spotlight is closed. Ctrl+Shift+C explicitly copies a selected calculation/conversion result.
 - **Ctrl+4 / History:** recent searches from this Aperture session; select one to restore it. No OS clipboard monitoring, persistence or network service is used.
 
-Use arrow keys to navigate, Enter to open settings or run an action, Ctrl+Enter to toggle a module. Typed mode filters `/modules`, `/settings`, `/actions`, `/history` and `/search` are available. Each inspector displays its real settings, enabled state and key binding; Escape dismisses the inspector, clears the query or returns to the compact palette before closing. Click a key label to capture a replacement; Escape cancels capture, and Delete or Backspace clears the binding. Minecraft's HUD stays visible outside the palette. The opening key can also be changed in Minecraft's Aperture key bindings.
+Use arrow keys to navigate, Enter to open settings or run an action, Ctrl+Enter to toggle a module. Typed mode filters `/modules`, `/settings`, `/actions`, `/history` and `/search` are available. Each inspector displays its real settings, enabled state and key binding. Click a choice setting to open its animated Liquid Glass menu; select a value with the mouse or arrow keys and Enter. Escape dismisses that menu first, then the inspector, clears the query or returns to the compact palette before closing. Click a key label to capture a replacement; Escape cancels capture, and Delete or Backspace clears the binding. Minecraft's HUD stays visible outside the palette. The opening key can also be changed in Minecraft's Aperture key bindings.
 
 The palette takes its cues from [Spotlight in macOS Tahoe](https://support.apple.com/en-gb/guide/mac-help/mchlp1008/26/mac/26), [Spotlight quick actions](https://support.apple.com/guide/shortcuts-mac/run-a-shortcut-from-spotlight-apd8d2af91df/mac), Apple’s [Human Interface Guidelines on materials](https://developer.apple.com/design/human-interface-guidelines/materials) and [motion](https://developer.apple.com/design/human-interface-guidelines/motion). Right Shift uses a reversible, velocity-preserving damped spring around the Spotlight window's center, with a 220 ms response and a small overshoot. Opening fades from 0 to 1 opacity, removes the presentation blur and scales toward 1.00 from 1.04; closing reverses these effects. Retargeting keeps the current position and velocity. The reusable smooth, snappy and bouncy spring presets take cues from Apple's [Animate with springs](https://developer.apple.com/videos/play/wwdc2023/10158/), with an independent analytical solver. A reusable independent [Genie effect](https://patents.google.com/patent/US6396520B1/en) renderer remains available to other windows. Reduced motion skips the transition.
 
@@ -103,6 +115,8 @@ Enable **Dynamic Island** from Spotlight or with **F7**. The top-center island s
 
 The compact, minimal and expanded presentations use an independent design inspired by Apple's [Live Activities guidance](https://developer.apple.com/design/human-interface-guidelines/live-activities).
 
+The **Screenshot preview** switch (on by default) briefly displays the ordinary Minecraft screenshot in the island after the configured screenshot key (F2 by default) successfully saves it. Aperture uses only a small in-memory thumbnail of that existing image for 2.5 seconds; it does not make another screenshot, scan existing screenshots, upload anything or modify the saved file. Disable the switch in Dynamic Island settings if you prefer the original behavior.
+
 ### Now Playing
 
 Enable the island's **Now Playing** setting. Aperture reads metadata from an existing media session; it does not play, record or download audio. The compact view shows the track and artist, cover when available and a decorative playback indicator. The expanded player shows the album, time, seek bar, transport controls and synchronized local lyrics. Click the controls while the mouse is free in Spotlight or chat. Opening a settings modal hides the island.
@@ -111,7 +125,7 @@ Enable the island's **Now Playing** setting. Aperture reads metadata from an exi
 - **macOS:** supports already-running Music, Spotify, TV and QuickTime Player through their scripting interfaces. macOS may ask permission to control a supported app; allow this only if you want to use media integration. QuickTime supports play/pause and seeking a saved, current video/audio document. For Chromium-based browsers, a separate, optional [local browser media bridge](integrations/chromium/README.md) shares metadata from a tab you explicitly select. It is not installed automatically; browser transport controls are not yet supported.
 - **Windows 10 version 1809+/11 (experimental):** persistent workers use the documented WinRT system media-session API through installed Windows PowerShell, with a separate artwork worker. A worker initializes its session manager once and is restarted only after failure or shutdown, not on every poll. Windows apps and browsers that publish system media sessions are supported in principle; native Windows runtime testing is still pending.
 
-Lyrics use user-supplied UTF-8 `.lrc` files in `config/aperture/lyrics/` within the game directory. Name the file `<artist> - <title>.lrc` (replace filesystem-reserved characters with `_`), for example `Demo Artist - Demo Track.lrc`. Standard `[mm:ss.xx]` timestamps and `[offset:...]` are supported. To reuse an existing authorized LRC collection, create `config/aperture/lyrics-library.txt` containing one absolute directory path; the same filename convention applies. Files in the game directory take priority. Delete the configuration file to disable the extra library. The optional `LyricsProvider` interface allows a separately implemented licensed source; no online provider is enabled or queried by default. Missing lyrics show an empty state.
+Lyrics use user-supplied UTF-8 `.lrc` files in `config/aperture/lyrics/` within the game directory. Name the file `<artist> - <title>.lrc` (replace filesystem-reserved characters with `_`), for example `Demo Artist - Demo Track.lrc`. Standard `[mm:ss.xx]` timestamps and `[offset:...]` are supported. To reuse an existing authorized LRC collection, create `config/aperture/lyrics-library.txt` containing one absolute directory path; the same filename convention applies. Files in the game directory take priority. Delete the configuration file to disable the extra library. Enable **Online lyrics (LRCLIB)** in Dynamic Island settings to automatically look up synchronized text through the [public LRCLIB API](https://lrclib.net/docs). No account or API key is required. This optional setting sends track title, artist, album and duration to LRCLIB; consult its [terms](https://lrclib.net/terms) and [privacy policy](https://lrclib.net/privacy). Enable only for lyrics you are entitled to use. No audio or credentials are transferred. Local files take priority; matched lyrics are cached in memory, and requests are paced with retry backoff. Unknown or unmatched tracks retain the empty state.
 
 Metadata and transport commands run independently of artwork and lyrics on bounded background workers. Slow image loading cannot block player controls; obsolete artwork/lyrics are discarded if the track changes. The worker sessions stop when Now Playing is disabled, the island is disabled or the game closes. Playback never starts automatically. Unsupported transport controls are dimmed and inactive.
 

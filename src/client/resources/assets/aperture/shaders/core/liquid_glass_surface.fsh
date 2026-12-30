@@ -51,14 +51,15 @@ void main() {
 
  float refraction=min(lens.x,extent*0.85);
  float mode=lighting.w;
- vec4 optical=glassBevelField(local,halfSize,profile.x,profile.y,bevel,depth);
+ vec3 optical=glassBevelField(local,halfSize,profile.x,profile.y,bevel,depth);
  vec2 outward=optical.xy;
  vec3 normal=glassSurfaceNormal(outward,optical.z,bevel);
  float slope=length(normal.xy);
  float activity=1.0-exp(-refraction*0.42);
 
+ vec2 field=glassBend(normal,1.46)*refraction;
  vec2 magnification=-local/max(halfSize,vec2(1e-5))*refraction*mix(0.08,0.18,mode);
- vec2 shift=glassBend(optical,local,halfSize,profile.y,bevel,refraction,1.46,magnification);
+ vec2 shift=mix(magnification,field,smoothstep(0.0,0.5,slope));
  vec2 uv=screen+glassScreenOffset(shift);
  float lip=smoothstep(0.08,0.78,slope);
  float lipMask=1.0-smoothstep(0.0,max(aa,min(bevel,18.0)),optical.z);
@@ -68,10 +69,11 @@ void main() {
  vec3 clear=texture(Sharp,uv).rgb;
  if (lens.y>0.0 && refraction>0.0 && slope>0.015) {
   float separation=lens.y*0.10;
-  vec2 red=glassBend(optical,local,halfSize,profile.y,bevel,refraction,1.46-separation,magnification);
-  vec2 blue=glassBend(optical,local,halfSize,profile.y,bevel,refraction,1.46+separation,magnification);
-  clear.r=texture(Sharp,screen+glassScreenOffset(red)).r;
-  clear.b=texture(Sharp,screen+glassScreenOffset(blue)).b;
+  vec2 red=glassBend(normal,1.46-separation)*refraction;
+  vec2 blue=glassBend(normal,1.46+separation)*refraction;
+  float blend=smoothstep(0.0,0.5,slope);
+  clear.r=texture(Sharp,uv+glassScreenOffset((red-field)*blend)).r;
+  clear.b=texture(Sharp,uv+glassScreenOffset((blue-field)*blend)).b;
  }
 
  vec3 scene=clear;
@@ -92,7 +94,7 @@ void main() {
  float t=clamp(optical.z/max(bevel,aa),0.0,1.0);
  float rimWidth=max(1.4*aa,min(0.07*bevel,1.35));
  float rim=1.0-smoothstep(0.18*aa,rimWidth,depth);
- float facing=dot(outward,light)/max(length(outward)*length(light),1e-5);
+ float facing=dot(outward,light)/max(abs(outward.x)+abs(outward.y),1e-5);
  float key=clamp(facing*0.5+0.5,0.0,1.0);
  float lightWidth=max(aa,min(bevel*0.76,8.0));
  float shoulder=1.0-smoothstep(0.0,lightWidth,optical.z);

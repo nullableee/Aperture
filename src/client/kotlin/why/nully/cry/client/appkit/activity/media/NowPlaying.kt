@@ -32,7 +32,9 @@ object NowPlaying {
   }
   val artwork=Enrichment("Aperture Artwork")
   val lyrics=Enrichment("Aperture Lyrics")
-  val lyricCache=LocalLyrics.Cache()
+  val lyricCache=LocalLyrics.Cache(LrclibLyrics.shared)
+  var onlineLyrics=false
+  var lyricRevision=0L
   var backend:MediaBackend?=null
   var initialized=false
   var revision=0L
@@ -49,6 +51,13 @@ object NowPlaying {
   val active=Session()
   session=active
   active.worker.scheduleWithFixedDelay({ poll(active) },0,1200,TimeUnit.MILLISECONDS)
+ }
+
+ @Synchronized fun onlineLyrics(enabled:Boolean) {
+  val active=session ?: return
+  if (active.onlineLyrics==enabled) return
+  active.onlineLyrics=enabled;active.lyricRevision++;active.lyrics.cancel();active.lyricAttemptAt=0L
+  if (!enabled) current.get()?.let { current.set(it.copy(track=it.track.copy(lyrics=emptyList()))) }
  }
 
  @Synchronized fun stop() {
@@ -145,10 +154,12 @@ object NowPlaying {
   }
   if (!active.lyrics.busy() && (active.lyricAttemptAt==0L || now-active.lyricAttemptAt>=5_000_000_000L)) {
    active.lyricAttemptAt=now
+   val online=active.onlineLyrics
+   val revision=active.lyricRevision
    active.lyrics.submit {
-    val result=try { active.lyricCache.read(FabricLoader.getInstance().configDir.resolve("aperture").resolve("lyrics"),selected.track) }
+    val result=try { active.lyricCache.read(FabricLoader.getInstance().configDir.resolve("aperture").resolve("lyrics"),selected.track,online) }
      catch (_:Exception) { emptyList() }
-    publish(active,selected) { it.copy(lyrics=result) }
+    synchronized(this) { if (active.lyricRevision==revision) publish(active,selected) { it.copy(lyrics=result) } }
    }
   }
  }

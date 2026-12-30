@@ -6,7 +6,8 @@
   "MinecraftMixin",
   "OptionsMixin",
   "KeyboardHandlerMixin",
-  "GameRendererMixin"
+  "GameRendererMixin",
+  "ScreenshotMixin"
  ],
  "injectors": {
   "defaultRequire": 1

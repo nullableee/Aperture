@@ -1,12 +1,17 @@
 package why.nully.cry.client.appkit.activity
 
+import meteordevelopment.orbit.EventHandler
+import meteordevelopment.orbit.EventPriority
+import meteordevelopment.orbit.IEventBus
 import net.minecraft.network.chat.Component
 import why.nully.cry.client.appkit.activity.media.MediaTrack
+import why.nully.cry.client.appkit.activity.media.MediaArtwork
 import why.nully.cry.client.appkit.spotlight.SpotlightUtilities
 import why.nully.cry.client.appkit.spotlight.SpotlightUtilityModel
+import why.nully.cry.client.core.events.ModuleToggled
 import java.util.Locale
 
-enum class IslandKind { timer,stopwatch,module,music }
+enum class IslandKind { timer,stopwatch,module,music,screenshot }
 
 data class IslandActivity(
  val id:String,
@@ -16,16 +21,26 @@ data class IslandActivity(
  val value:String,
  val progress:Float?,
  val active:Boolean,
- val media:MediaTrack?=null
+ val media:MediaTrack?=null,
+ val thumbnail:MediaArtwork?=null
 )
 
 object IslandActivities {
  private val model=IslandActivityModel(SpotlightUtilities::activitySnapshot)
+ private var installedOn:IEventBus?=null
+
+ @Synchronized internal fun install(bus:IEventBus) {
+  if (installedOn===bus) return
+  check(installedOn==null) { "Island activity listener already installed" }
+  bus.subscribe(this)
+  installedOn=bus
+ }
 
  fun snapshot(russian:Boolean=false,now:Long=System.nanoTime()):List<IslandActivity> = model.snapshot(russian,now)
 
- internal fun moduleChanged(id:String,name:String,enabled:Boolean) {
-  model.moduleChanged(id,name,enabled,System.nanoTime())
+ @EventHandler(priority=EventPriority.HIGHEST)
+ private fun moduleChanged(event:ModuleToggled) {
+  model.moduleChanged(event.id,event.name,event.enabled,event.atNanos)
  }
 }
 

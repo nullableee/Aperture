@@ -18,7 +18,6 @@ import why.nully.cry.client.graphics.animation.MotionClock
 import why.nully.cry.client.graphics.animation.MotionEase
 import why.nully.cry.client.graphics.animation.MotionSpring
 import why.nully.cry.client.graphics.animation.MotionTween
-import why.nully.cry.client.graphics.materials.GlassMaterial
 import why.nully.cry.client.graphics.rendering.Render2D
 import why.nully.cry.client.graphics.rendering.text.MsdfWeight
 import java.util.Locale
@@ -84,6 +83,10 @@ class ClickGuiView {
  val targets:List<ClickTarget> get()=if (presentationActive) emptyList() else if (details.active) details.targets else baseTargets
  var maxScroll=0f
   private set
+ val choiceMenuActive:Boolean get()=details.choiceMenuActive
+ val choiceMaxScroll:Float get()=details.choiceMaxScroll
+ fun revealChoice(optionId:String):Float=details.revealChoice(optionId)
+ fun canScrollChoice(x:Float,y:Float):Boolean=!presentationActive && details.canScrollChoice(x,y)
  val settingsMaxScroll:Float get()=details.maxScroll
  val settingsClosed:Boolean get()=details.closed
  val settingsActive:Boolean get()=details.active
@@ -234,6 +237,12 @@ class ClickGuiView {
   val scaleProgress=state.presentationScaleProgress?.takeIf(Float::isFinite)?.coerceIn(-0.15f,1.15f) ?: visibility
   val layout=SettingsWindow(width,height,scaleProgress,h,maxHeight,panelWidth,modules)
   val f=ClickGuiFrame(layout.ox,layout.oy,layout.scale,visibility,optical=true)
+  val theme=f.colors
+  val ink=theme.ink
+  val subdued=theme.subdued
+  val accent=theme.accent
+  val focusRing=theme.focusRing
+  val hairline=theme.hairline
   val radius=min(layout.radius,h*0.5f)
   windowBounds=WindowBounds(f.ox,f.oy,layout.w*f.scale,h*f.scale,radius*f.scale,layout.shadowSigma*f.scale,layout.shadowOffset*f.scale)
   f.dimColor=0
@@ -255,15 +264,15 @@ class ClickGuiView {
   compactSurface=h<=SettingsWindow.headerHeight+0.5f
   compactRects=listOf(layout.search)+layout.modeButtons
   if (!compactSurface) {
-   f.shadow(PanelRect(0f,layout.shadowOffset,w,h),radius,layout.shadowSigma,0x38000000)
-   f.glass(panel,radius,paletteGlass)
-   f.stroke(panel,radius,0.55f,0x56ffffff)
+   f.shadow(PanelRect(0f,layout.shadowOffset,w,h),radius,layout.shadowSigma,theme.panelShadow)
+   f.glass(panel,radius,theme.paletteGlass)
+   f.stroke(panel,radius,0.55f,theme.panelBorder)
   }
   if (compactSurface) for (r in compactRects) {
    val rad=r.h*0.5f
-   f.shadow(PanelRect(r.x,r.y+1.5f,r.w,r.h),rad,2.4f,0x35000000)
-   f.glass(r,rad,pillGlass)
-   f.stroke(r,rad,0.55f,0x58ffffff)
+   f.shadow(PanelRect(r.x,r.y+1.5f,r.w,r.h),rad,2.4f,theme.pillShadow)
+   f.glass(r,rad,theme.pillGlass)
+   f.stroke(r,rad,0.55f,theme.pillBorder)
   }
 
   val field=if (compactSurface) layout.search else layout.header
@@ -289,14 +298,14 @@ class ClickGuiView {
   val editWidth=if (chip==null) available else chip.x-editX-5f
   val shownSuffix=suffix?.takeIf { typedWidth+max(2f,f.width(String(Character.toChars(it.codePointAt(0))),1.74f))<=editWidth }
   if (chip!=null && actionText!=null && suggestion!=null) {
-   f.fill(chip,9f,0x1bffffff)
+   f.fill(chip,9f,theme.chipBackground)
    f.label(actionText,chip.x+8f,editY,1.04f,chip.w-29f,subdued,lineCenter=true)
    val icon=PanelRect(chip.right-20f,editY-8f,16f,16f)
    val tint=selectedFn?.let { moduleColors[it.category.ordinal] } ?: utilityColor(suggestion.icon)
-   f.gradient(icon,4f,blend(tint,ink,0.12f),blend(tint,0xff1d1d21.toInt(),0.24f))
-   f.stroke(icon,4f,0.35f,0x30ffffff)
-   if (selectedFn!=null) ClickSymbols.section(f,icon.x+3.5f,icon.y+3.5f,selectedFn.category,ink,9f)
-   else SpotlightSymbols.draw(f,icon.x+3.5f,icon.y+3.5f,9f,suggestion.icon,ink)
+   f.gradient(icon,4f,blend(tint,theme.tileInk,0.12f),blend(tint,theme.chipTileBottom,0.24f))
+   f.stroke(icon,4f,0.35f,theme.chipTileStroke)
+   if (selectedFn!=null) ClickSymbols.section(f,icon.x+3.5f,icon.y+3.5f,selectedFn.category,theme.tileInk,9f)
+   else SpotlightSymbols.draw(f,icon.x+3.5f,icon.y+3.5f,9f,suggestion.icon,theme.tileInk)
   }
   SpotlightSymbols.draw(f,field.x+13.5f,editY-8f,16f,if (mode==SpotlightMode.search) "search" else mode.name,blend(subdued,ink,fieldHover))
   val placeholder=when (mode) {
@@ -313,9 +322,9 @@ class ClickGuiView {
   caretBlinkQuery=query;caretBlinkMode=mode;caretBlinkIndex=state.caret;caretBlinkSelection=state.selection
   f.edit(query,editX,editY,editWidth,if (state.searchFocused) state.caret else 0,
    if (state.searchFocused) state.selection else 0,caretOpacity>0f,
-   size=1.74f,color=ink,caretColor=opacity(0xffededed.toInt(),caretOpacity),selectionColor=0x994576ad.toInt(),lineCenter=true)
+   size=1.74f,color=ink,caretColor=opacity(theme.caret,caretOpacity),selectionColor=theme.selection,lineCenter=true)
   if (shownSuffix!=null) {
-   f.complete(shownSuffix,0xff8f9095.toInt())
+   f.complete(shownSuffix,theme.completion)
    val target=selectedFn?.let { ClickTarget.Settings(it) } ?: selectedId?.let { ClickTarget.Utility(it) }
    if (target!=null && !presentationActive) inlineOffer=InlineOffer(query,shownSuffix,target)
   }
@@ -330,9 +339,9 @@ class ClickGuiView {
    val target=ClickTarget.Mode(buttonMode)
    val hot=over(target,r)
    val selected=mode==buttonMode
-   val tint=if (selected) 0xff9ccaff.toInt() else blend(subdued,ink,0.5f+0.5f*hot)
-   if (selected) f.fill(r.inset(4f),r.h*0.5f-4f,0x443686df)
-   else if (hot>0.005f) f.fill(r.inset(3f),r.h*0.5f-3f,opacity(0x33ffffff,hot))
+   val tint=if (selected) theme.modeSelectedInk else blend(subdued,ink,0.5f+0.5f*hot)
+   if (selected) f.fill(r.inset(4f),r.h*0.5f-4f,theme.modeSelectedFill)
+   else if (hot>0.005f) f.fill(r.inset(3f),r.h*0.5f-3f,opacity(theme.modeHover,hot))
    val iconSize=16f
    SpotlightSymbols.draw(f,r.x+(r.w-iconSize)*0.5f,r.y+(r.h-iconSize)*0.5f,iconSize,buttonMode.name,tint)
    focus(target,r.inset(3f),r.h*0.5f-3f)
@@ -341,7 +350,7 @@ class ClickGuiView {
   if (!compactSurface) {
    val menu=PanelRect(w-29f,editY-10f,20f,20f)
    val hot=over(ClickTarget.ModeMenu,menu)
-   if (state.modeMenuOpen || hot>0.005f) f.fill(menu.inset(-1.5f),11.5f,opacity(0x24ffffff,if (state.modeMenuOpen) 1f else hot))
+   if (state.modeMenuOpen || hot>0.005f) f.fill(menu.inset(-1.5f),11.5f,opacity(theme.moreHover,if (state.modeMenuOpen) 1f else hot))
    SpotlightSymbols.draw(f,menu.x+3f,menu.y+3f,14f,"more",subdued)
    focus(ClickTarget.ModeMenu,menu,10f)
    action(ClickTarget.ModeMenu,menu.inset(-2f))
@@ -362,7 +371,7 @@ class ClickGuiView {
      val pill=PanelRect(bodyX+i*(cw+gap),44f,cw,16f)
      val selected=state.moduleCategory==category
      val hot=over(target,pill)
-     f.fill(pill,5.5f,if (selected) 0x3cffffff else blend(0x19ffffff,0x32ffffff,hot))
+     f.fill(pill,5.5f,if (selected) theme.filterSelected else blend(theme.filterFill,theme.filterHover,hot))
      val caption=category?.let(::title) ?: tr("spotlight.all","All")
      f.label(caption,pill.x+3f,pill.y+pill.h*0.5f,0.86f,pill.w-6f,if (selected) ink else subdued,true,true,lineCenter=true)
      focus(target,pill,5.5f);action(target,pill)
@@ -380,7 +389,7 @@ class ClickGuiView {
    val moving=selectionMotion.step(selectedRect?.y ?: bodyTop,dt)
    if (!grid && selectedRect!=null) {
     val r=selectedRect.copy(y=moving-offset).inset(0.75f)
-    if (r.intersects(body)) f.gradient(r,7f,0xa12f71b8.toInt(),0x96225c9e.toInt())
+    if (r.intersects(body)) f.gradient(r,7f,theme.rowSelectedTop,theme.rowSelectedBottom)
    }
    tabs+=indexed.map { ClickTarget.Utility(it.id) }
    for (entry in items) {
@@ -402,16 +411,16 @@ class ClickGuiView {
      val indicator=PanelRect(tile.right-12.8f,tile.bottom-12.8f,9f,9f)
      val indicatorHit=indicator.inset(-2f)
      val hot=over(options,hit,!indicatorHit.contains(mx,my))
-     val base=blend(tint,0xff929499.toInt(),0.65f)
-     f.shadow(PanelRect(tile.x,tile.y+1f,tile.w,tile.h),10f,1.6f,0x33000000)
-     f.gradient(tile,10f,blend(base,0xffdedee0.toInt(),0.28f),blend(base,0xff222325.toInt(),0.20f))
-     f.stroke(tile,10f,0.50f,0x50ffffff)
-     if (chosen || hot>0.005f) f.stroke(tile.inset(-1.4f),11.4f,0.65f,if (chosen) 0xa39ccaff.toInt() else opacity(0x55ffffff,hot))
-     ClickSymbols.section(f,tile.x+9f,tile.y+9f,fn.category,ink,22f)
-     val mark=blend(0xff434854.toInt(),accent,on)
-     f.fill(indicator,indicator.w*0.5f,blend(mark,ink,over(toggle,indicatorHit)*0.16f))
-     f.stroke(indicator,indicator.w*0.5f,0.6f,0x8cffffff.toInt())
-     if (on>0.05f) ClickSymbols.check(f,indicator.x+2.1f,indicator.y+2.1f,4.8f,opacity(ink,on))
+     val base=blend(tint,theme.gridBase,0.65f)
+     f.shadow(PanelRect(tile.x,tile.y+1f,tile.w,tile.h),10f,1.6f,theme.gridShadow)
+     f.gradient(tile,10f,blend(base,theme.gridTop,0.28f),blend(base,theme.gridBottom,0.20f))
+     f.stroke(tile,10f,0.50f,theme.gridStroke)
+     if (chosen || hot>0.005f) f.stroke(tile.inset(-1.4f),11.4f,0.65f,if (chosen) theme.gridSelected else opacity(theme.gridHover,hot))
+     ClickSymbols.section(f,tile.x+9f,tile.y+9f,fn.category,theme.tileInk,22f)
+     val mark=blend(theme.indicatorOff,accent,on)
+     f.fill(indicator,indicator.w*0.5f,blend(mark,theme.tileInk,over(toggle,indicatorHit)*0.16f))
+     f.stroke(indicator,indicator.w*0.5f,0.6f,theme.indicatorStroke)
+     if (on>0.05f) ClickSymbols.check(f,indicator.x+2.1f,indicator.y+2.1f,4.8f,opacity(theme.tileInk,on))
      f.label(entry.name,r.x+3f,r.y+58f,0.87f,r.w-6f,ink,true,true,lineCenter=true)
      if (state.capturing===fn) f.label(tr("capture","Press a key"),r.x+3f,r.y+65f,0.68f,r.w-6f,subdued,false,true,lineCenter=true)
      focus(options,tile.inset(-1.4f),11.4f);focus(toggle,indicatorHit,indicatorHit.w*0.5f)
@@ -427,20 +436,20 @@ class ClickGuiView {
      val cap=PanelRect(switch.x-keyW-9f,centerY-6.75f,keyW,13.5f)
      val bindHit=PanelRect(cap.x-2f,centerY-10f,cap.w+4f,20f)
      val hot=over(options,r,!bindHit.contains(mx,my) && !switchHit.contains(mx,my))
-     if (!chosen && hot>0.005f) f.fill(r.inset(1.6f),6f,opacity(0x20ffffff,hot))
+     if (!chosen && hot>0.005f) f.fill(r.inset(1.6f),6f,opacity(theme.rowHover,hot))
      val tile=PanelRect(r.x+7f,centerY-10f,20f,20f)
-     f.gradient(tile,5.2f,blend(tint,0xffeeeeff.toInt(),0.13f),blend(tint,0xff15151d.toInt(),0.24f))
-     f.stroke(tile,5.2f,0.35f,0x28ffffff)
-     ClickSymbols.section(f,tile.x+4.5f,tile.y+4.5f,fn.category,ink,11f)
+     f.gradient(tile,5.2f,blend(tint,theme.tileTop,0.13f),blend(tint,theme.tileBottom,0.24f))
+     f.stroke(tile,5.2f,0.35f,theme.tileStroke)
+     ClickSymbols.section(f,tile.x+4.5f,tile.y+4.5f,fn.category,theme.tileInk,11f)
      val nameX=tile.right+8f
      val nameW=cap.x-nameX-7f
      f.label(entry.name,nameX,if (compactRows) centerY else centerY-5.3f,1.02f,nameW,ink,true,lineCenter=true)
      val description=entry.detail.trim().replace('\n',' ')
      val secondary=if (description==entry.category || description.isBlank()) entry.category else entry.category+"  /  "+description
-     if (!compactRows) f.label(secondary,nameX,centerY+6.6f,0.79f,nameW,if (chosen) 0xffe6eefb.toInt() else subdued,lineCenter=true)
+     if (!compactRows) f.label(secondary,nameX,centerY+6.6f,0.79f,nameW,if (chosen) theme.rowSelectedSecondary else subdued,lineCenter=true)
      val bindHot=over(bind,bindHit)
-     f.fill(cap,4.4f,if (capture) 0xff245583.toInt() else blend(0x42343b48,0x7d59687b,bindHot))
-     f.stroke(cap,4.4f,0.4f,if (capture) focusRing else 0x38ffffff)
+     f.fill(cap,4.4f,if (capture) theme.keyCapture else blend(theme.keyFill,theme.keyHover,bindHot))
+     f.stroke(cap,4.4f,0.4f,if (capture) focusRing else theme.keyStroke)
      f.label(keyText,cap.x+3f,centerY,0.79f,cap.w-6f,ink,false,true,lineCenter=true,weight=MsdfWeight.semibold)
      ClickSymbols.toggle(f,switch.x,switch.y,switch.w,switch.h,on,over(toggle,switchHit),accent)
      ClickSymbols.chevron(f,arrow.x,arrow.y,9f,true,blend(subdued,ink,max(if (chosen) 1f else 0f,hot)))
@@ -457,19 +466,19 @@ class ClickGuiView {
     if (!r.intersects(body)) continue
     val chosen=entry.id==selectedId
     val hot=over(target,r)
-    if (!chosen && hot>0.005f) f.fill(r.inset(1.6f),6f,opacity(0x20ffffff,hot))
+    if (!chosen && hot>0.005f) f.fill(r.inset(1.6f),6f,opacity(theme.rowHover,hot))
     val cy=r.y+r.h*0.5f
     val tile=PanelRect(r.x+7f,cy-10f,20f,20f)
     val tint=utilityColor(entry.icon)
-    f.gradient(tile,5.2f,blend(tint,ink,0.18f),blend(tint,0xff161821.toInt(),0.25f))
-    f.stroke(tile,5.2f,0.35f,0x28ffffff)
-    SpotlightSymbols.draw(f,tile.x+4.3f,tile.y+4.3f,11.4f,entry.icon,ink)
+    f.gradient(tile,5.2f,blend(tint,theme.tileInk,0.18f),blend(tint,theme.utilityTileBottom,0.25f))
+    f.stroke(tile,5.2f,0.35f,theme.tileStroke)
+    SpotlightSymbols.draw(f,tile.x+4.3f,tile.y+4.3f,11.4f,entry.icon,theme.tileInk)
     val nameX=tile.right+8f
     val value=entry.value.orEmpty()
     val valueWidth=if (value.isBlank()) 0f else (f.width(value,1.08f,weight=MsdfWeight.medium)+8f).coerceIn(38f,150f)
     val nameW=r.right-nameX-23f-valueWidth
     f.label(entry.title,nameX,if (compactRows) cy else cy-5.3f,1.02f,nameW,ink,true,lineCenter=true)
-    if (!compactRows) f.label(entry.detail,nameX,cy+6.6f,0.79f,nameW,if (chosen) 0xffe6eefb.toInt() else subdued,lineCenter=true)
+    if (!compactRows) f.label(entry.detail,nameX,cy+6.6f,0.79f,nameW,if (chosen) theme.rowSelectedSecondary else subdued,lineCenter=true)
     if (valueWidth>0f) {
      val valueX=r.right-22f-valueWidth
      f.label(value,valueX,cy,1.08f,valueWidth,ink,true,true,lineCenter=true)
@@ -486,7 +495,7 @@ class ClickGuiView {
    f.clip=null
    if (maxScroll>0f && body.h>0f) {
     val thumb=max(9f,body.h*body.h/total).coerceAtMost(body.h)
-    f.fill(PanelRect(w-6.5f,body.y+(body.h-thumb)*offset/maxScroll,3.0f,thumb),1.5f,0x67ffffff)
+    f.fill(PanelRect(w-6.5f,body.y+(body.h-thumb)*offset/maxScroll,3.0f,thumb),1.5f,theme.scrollThumb)
    }
    if (!idle) {
     val footer=layout.footer
@@ -498,14 +507,14 @@ class ClickGuiView {
       else if (selectedId?.startsWith("index.quick.toggle:")==true) tr("spotlight.index.toggleHint","Enter: Toggle module  /  Ctrl+1–4: Browse")
       else if (selectedId?.startsWith("index.quick.")==true) tr("spotlight.index.keyHint","Enter: Select  /  /qk: Quick Keys")
       else if (mode==SpotlightMode.history && selectedUtility!=null) tr("spotlight.preview.restoreHint","Enter: Restore search  /  Ctrl+1–4: Browse") else if (selectedUtility!=null || items.isEmpty()) tr("spotlight.runHint","Enter: Run  /  Ctrl+1–4: Browse") else tr("spotlight.optionsHint","Enter: Settings  /  Ctrl+Enter: Toggle  /  Ctrl+1–4: Browse")
-     f.label(hint,footer.x,footer.y+footer.h*0.5f,0.78f,footer.w,if (!feedback.isNullOrBlank()) 0xffe6f4ff.toInt() else subdued,false,true,lineCenter=true)
+     f.label(hint,footer.x,footer.y+footer.h*0.5f,0.78f,footer.w,if (!feedback.isNullOrBlank()) theme.feedback else subdued,false,true,lineCenter=true)
     }
    }
   }
   menuLayer=null
   menuBounds=null
   if (!compactSurface && state.modeMenuOpen && !presentationActive) {
-   val m=ClickGuiFrame(f.ox,f.oy,f.scale,f.alpha,optical=true)
+   val m=ClickGuiFrame(f.ox,f.oy,f.scale,f.alpha,optical=true,colors=theme)
    m.dimColor=0
    val title=when (mode) {
     SpotlightMode.modules,SpotlightMode.search,SpotlightMode.actions -> tr("spotlight.viewAs","Show contents as")
@@ -515,9 +524,9 @@ class ClickGuiView {
    val options=SpotlightViewOption.choices(mode)
    val menuWidth=max(139f,m.width(title,0.86f,weight=MsdfWeight.semibold)+20f)
    val menu=PanelRect(w-menuWidth-8f,33.5f,menuWidth,24f+options.size*20f)
-   m.shadow(PanelRect(menu.x,menu.y+2f,menu.w,menu.h),8f,3.8f,0x77000000)
-   m.fill(menu,8f,0xf52c2c2e.toInt())
-   m.stroke(menu,8f,0.5f,0x44ffffff)
+   m.shadow(PanelRect(menu.x,menu.y+2f,menu.w,menu.h),8f,3.8f,theme.menuShadow)
+   m.glass(menu,8f,theme.choiceGlass)
+   m.stroke(menu,8f,0.5f,theme.menuStroke)
    m.label(title,menu.x+10f,menu.y+10.5f,0.86f,menu.w-20f,subdued,true,lineCenter=true,weight=MsdfWeight.semibold)
    m.fill(PanelRect(menu.x+6f,menu.y+20f,menu.w-12f,0.45f),0f,hairline)
    tabs.clear();tabs+=ClickTarget.ModeMenu
@@ -525,7 +534,7 @@ class ClickGuiView {
     val r=PanelRect(menu.x+4f,menu.y+22f+i*20f,menu.w-8f,20f)
     val target=ClickTarget.ViewOption(option)
     val hot=over(target,r)
-    if (hot>0.005f || (interactive && state.focus==target)) m.fill(r,5f,0x2ffffffF)
+    if (hot>0.005f || (interactive && state.focus==target)) m.fill(r,5f,theme.menuHover)
     if (state.viewOption==option) ClickSymbols.check(m,r.x+6f,r.y+6f,8f,ink)
     m.label(tr("spotlight.view."+option.name,option.title),r.x+21f,r.y+r.h*0.5f,0.94f,r.w-27f,ink,lineCenter=true)
     tabs+=target;m.action(target,r)
@@ -584,7 +593,7 @@ class ClickGuiView {
    val pad=3.5f*b.shadowSigma+abs(b.shadowOffset)+2f*step+2f
    canvas.presentationBlur(b.x-pad,b.y-pad,b.width+2f*pad,b.height+2f*pad,step) { f.paint(this) }
   } else f.paint(canvas)
-  menuLayer?.paint(canvas)
+  menuLayer?.let { canvas.refreshBackdrop();it.paint(canvas) }
   details.paint(canvas)
  }
  fun hit(x:Float,y:Float):ClickTarget?=when {
@@ -629,14 +638,7 @@ class ClickGuiView {
    "shortcut" -> 0xff866da7.toInt()
    else -> 0xff65789f.toInt()
   }
-  private val ink=0xfff3f3f5.toInt()
-  private val subdued=0xffa5a5aa.toInt()
-  private val accent=0xff0066d2.toInt()
-  private val focusRing=0xff87baff.toInt()
-  private const val hairline=0x34ffffff
   private val whitespace=Regex("\\s+")
-  private val paletteGlass=GlassMaterial.regular.copy(tint=0xb51b1b1e.toInt(),saturation=0.70f,luminance=0.72f,refraction=6f,bevel=9f,clarity=0.12f,ambientMix=0.16f,adaptiveContrast=0.52f,gloss=0.36f,shadow=0f,edge=0.12f,gyro=0.30f,dispersion=0.06f,fresnel=0.28f)
-  private val pillGlass=paletteGlass.copy(tint=0xa51c1c1f.toInt(),refraction=5f,bevel=8f,clarity=0.20f,gloss=0.42f,edge=0.14f)
   private fun normalized(s:String)=s.lowercase(Locale.ROOT)
   private fun tr(key:String,fallback:String)=Component.translatableWithFallback("aperture.gui."+key,fallback).string
   private fun title(category:Category)=tr(category.name,category.title)

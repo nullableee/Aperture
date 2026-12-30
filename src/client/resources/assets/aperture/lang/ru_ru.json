@@ -146,8 +146,20 @@
  "aperture.setting.dynamic_island.stopwatch.description": "Прошедшее время секундомера Spotlight",
  "aperture.setting.dynamic_island.notifications": "Уведомления модулей",
  "aperture.setting.dynamic_island.notifications.description": "Последние переключения модулей",
+ "aperture.setting.dynamic_island.screenshots": "Предпросмотр снимка",
+ "aperture.setting.dynamic_island.screenshots.description": "Кратко показывать сохранённый снимок в острове",
  "aperture.setting.dynamic_island.expandAlerts": "Разворачивать уведомления таймера",
  "aperture.setting.dynamic_island.expandAlerts.description": "Разворачивать остров при завершении таймера",
  "aperture.setting.dynamic_island.music": "Сейчас играет",
- "aperture.setting.dynamic_island.music.description": "Показывать текущий трек из поддерживаемого локального плеера"
+ "aperture.setting.dynamic_island.music.description": "Показывать текущий трек из поддерживаемого локального плеера",
+ "aperture.setting.dynamic_island.onlineLyrics": "Тексты онлайн (LRCLIB)",
+ "aperture.setting.dynamic_island.onlineLyrics.description": "Отправлять название, исполнителя, альбом и длительность трека в LRCLIB для поиска синхронных текстов",
+ "aperture.setup.title": "Выберите оформление",
+ "aperture.setup.subtitle": "Выберите внешний вид всего интерфейса Aperture.",
+ "aperture.setup.light": "Светлое",
+ "aperture.setup.dark": "Тёмное",
+ "aperture.setup.continue": "Продолжить",
+ "aperture.setup.error": "Не удалось сохранить выбор. Попробуйте ещё раз.",
+ "aperture.setup.selected": "Выбрано",
+ "aperture.setup.preview": "Поиск Spotlight"
 }

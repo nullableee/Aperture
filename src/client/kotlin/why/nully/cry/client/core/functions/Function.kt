@@ -1,7 +1,7 @@
 package why.nully.cry.client.core.functions
 
 import meteordevelopment.orbit.IEventBus
-import why.nully.cry.client.appkit.activity.IslandActivities
+import why.nully.cry.client.core.events.ModuleToggled
 import why.nully.cry.client.core.settings.Setting
 import java.util.Collections
 import java.util.Locale
@@ -17,6 +17,7 @@ abstract class Function @JvmOverloads protected constructor(
  val settings:List<Setting<*>> = Collections.unmodifiableList(entries)
 
  private var eventBus: IEventBus?=null
+ private var revision=0L
  var enabled=false
   private set
 
@@ -42,20 +43,24 @@ abstract class Function @JvmOverloads protected constructor(
   val bus=checkNotNull(eventBus) { "$name is not registered" }
   bus.subscribe(this)
   enabled=true
+  val transition=++revision
   try { onEnable() } catch (error: Throwable) {
    enabled=false
+   revision++
    bus.unsubscribe(this)
    throw error
   }
-  if (enabled) IslandActivities.moduleChanged(id,name,true)
+  if (enabled && revision==transition) bus.post(ModuleToggled(id,name,true,System.nanoTime()))
  }
 
  fun disable() {
   if (!enabled) return
-  checkNotNull(eventBus).unsubscribe(this)
+  val bus=checkNotNull(eventBus)
+  bus.unsubscribe(this)
   enabled=false
+  val transition=++revision
   onDisable()
-  if (!enabled) IslandActivities.moduleChanged(id,name,false)
+  if (!enabled && revision==transition) bus.post(ModuleToggled(id,name,false,System.nanoTime()))
  }
 
  fun toggle() { if (enabled) disable() else enable() }

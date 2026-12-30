@@ -15,7 +15,6 @@ import why.nully.cry.client.graphics.animation.MotionEase
 import why.nully.cry.client.graphics.animation.MotionSpring
 import why.nully.cry.client.graphics.animation.MotionTween
 import why.nully.cry.client.graphics.animation.UiMotion
-import why.nully.cry.client.graphics.materials.GlassMaterial
 import why.nully.cry.client.graphics.rendering.Render2D
 import java.math.RoundingMode
 import kotlin.math.ceil
@@ -29,6 +28,11 @@ internal class SettingsModal {
   val positions:Map<ClickTarget,PanelRect>,val sliders:Map<ClickTarget.SettingSlider,PanelRect>,val scroll:Float,val maxScroll:Float,val accepting:Boolean)
 
  private val clock=MotionClock()
+ private val choiceMenu=ChoiceMenuView()
+ val choiceMenuActive get()=choiceMenu.active
+ val choiceMaxScroll get()=choiceMenu.maxScroll
+ fun revealChoice(id:String)=choiceMenu.reveal(id)
+ fun canScrollChoice(x:Float,y:Float)=choiceMenu.canScroll(x,y)
  private val open=MotionTween(0f,0.22f,MotionEase.outCubic)
  private val scrollSpring=MotionSpring(0f,0.18f)
  private val heightSpring=MotionSpring(0f,0.24f)
@@ -40,7 +44,7 @@ internal class SettingsModal {
  var closed=true
   private set
  val active get()=current!=null && !closed
- val targets:List<ClickTarget> get()=snapshot?.targets.orEmpty()
+ val targets:List<ClickTarget> get()=if (choiceMenu.active) choiceMenu.targets else snapshot?.targets.orEmpty()
  val maxScroll:Float get()=snapshot?.maxScroll ?: 0f
 
  fun frame(width:Int,height:Int,pointerX:Float,pointerY:Float,state:ClickGuiState,now:Long=System.nanoTime()) {
@@ -48,6 +52,7 @@ internal class SettingsModal {
   val function=state.settings
   if (function!==current) {
    current=function
+   choiceMenu.reset()
    open.snap(0f)
    scrollSpring.snap(0f)
    heightSpring.snap(0f)
@@ -55,11 +60,11 @@ internal class SettingsModal {
    hovers.clear()
    toggles.clear()
   }
-  if (function==null) { snapshot=null;closed=true;return }
+  if (function==null) { snapshot=null;choiceMenu.reset();closed=true;return }
   val closing=state.settingsClosing || state.closing
   val t=open.step(if (closing) 0f else 1f,dt)
   closed=closing && open.settled
-  if (closed || width<=8 || height<=8) { snapshot=null;return }
+  if (closed || width<=8 || height<=8) { snapshot=null;choiceMenu.reset();return }
 
   val w=260f
   val inset=10f
@@ -107,7 +112,13 @@ internal class SettingsModal {
   val bodyH=heightSpring.step(desiredHeight,dt).coerceIn(26f,bodyLimit)
   val h=headerH+bodyH+footerH
   val f=ClickGuiFrame((width-w*scale)*0.5f,(height-h*scale)*0.5f,scale,t)
-  f.dimColor=0x8c000000.toInt()
+  val theme=f.colors
+  val ink=theme.ink
+  val subdued=theme.modalSubdued
+  val accent=theme.modalAccent
+  val focusRing=theme.focusRing
+  val hairline=theme.modalHairline
+  f.dimColor=theme.modalDim
   val panel=PanelRect(0f,0f,w,h)
   val body=PanelRect(inset,headerH,inner,bodyH)
   val mx=(pointerX-f.ox)/scale
@@ -119,9 +130,10 @@ internal class SettingsModal {
   val desired=state.settingsScroll.coerceIn(0f,maxScroll)
   val dy=scrollSpring.step(desired,dt).coerceIn(0f,maxScroll)
   val accepting=!closing
+  var choiceAnchor:PanelRect?=null
 
   fun hot(target:ClickTarget,r:PanelRect):Float {
-   val inside=accepting && r.contains(mx,my) && f.clip?.contains(mx,my)!=false
+   val inside=accepting && state.choiceMenu==null && !choiceMenu.active && r.contains(mx,my) && f.clip?.contains(mx,my)!=false
    return hovers.getOrPut(target) { MotionTween(0f,0.10f,MotionEase.outCubic) }.step(if (inside) 1f else 0f,dt)
   }
   fun action(target:ClickTarget,r:PanelRect,tracked:Boolean=false,ring:PanelRect=r,radius:Float=5f) {
@@ -136,15 +148,15 @@ internal class SettingsModal {
    f.label(s,x,y,size,maxW,color,medium,lineCenter=true)
   }
 
-  f.shadow(panel.copy(y=4f),15f,7f,0x99000000.toInt())
-  f.glass(panel,15f,material)
-  f.fill(panel,15f,0x98414143.toInt())
-  f.stroke(panel,15f,0.75f,0x48ffffff)
+  f.shadow(panel.copy(y=4f),15f,7f,theme.modalShadow)
+  f.glass(panel,15f,theme.modalGlass)
+  f.fill(panel,15f,theme.modalFill)
+  f.stroke(panel,15f,0.75f,theme.modalStroke)
 
   val icon=PanelRect(inset+3f,9f,23f,23f)
   val color=categoryColors[function.category.ordinal%categoryColors.size]
   f.gradient(icon,6f,blend(color,white,0.14f),color)
-  f.stroke(icon,6f,0.55f,0x32ffffff)
+  f.stroke(icon,6f,0.55f,theme.modalIconStroke)
   ClickSymbols.section(f,icon.x+5.4f,icon.y+5.4f,function.category,white,12.2f)
   val titleX=icon.right+8f
   val titleMax=w-titleX-inset
@@ -156,8 +168,8 @@ internal class SettingsModal {
   fun group(top:Float,height:Float) {
    val r=PanelRect(body.x,body.y+top-dy,body.w,height)
    if (height>0f && r.intersects(body)) {
-    f.fill(r,8f,0xf4313133.toInt())
-    f.stroke(r,8f,0.55f,0x20ffffff)
+    f.fill(r,8f,theme.groupFill)
+    f.stroke(r,8f,0.55f,theme.groupStroke)
    }
   }
   group(0f,generalH)
@@ -229,6 +241,11 @@ internal class SettingsModal {
      val control=PanelRect(r.right-pad-controlsW,mid-8f,controlsW,16f)
      if (visible) SettingsControls.choice(f,control,value,hot(target,control),ink)
      action(target,control,true)
+     if (state.choiceMenu===setting && control.intersects(body)) {
+      val y=max(control.y,body.y)
+      val bottom=min(control.bottom,body.bottom)
+      choiceAnchor=PanelRect(f.ox+control.x*scale,f.oy+y*scale,control.w*scale,(bottom-y)*scale)
+     }
     }
     is ColorSetting -> {
      val lines=palette(setting).chunked(8)
@@ -246,7 +263,7 @@ internal class SettingsModal {
   f.clip=null
   if (maxScroll>0f) {
    val thumb=max(9f,body.h*body.h/total)
-   f.fill(PanelRect(body.right+2f,body.y+(body.h-thumb)*dy/maxScroll,2.4f,thumb),1.2f,0x65ffffff)
+   f.fill(PanelRect(body.right+2f,body.y+(body.h-thumb)*dy/maxScroll,2.4f,thumb),1.2f,theme.modalScrollThumb)
   }
   val rowY=h-24f
   val doneText=tr("done","Done")
@@ -260,18 +277,23 @@ internal class SettingsModal {
    val resetText=tr("reset","Reset")
    val reset=PanelRect(inset,rowY,(f.width(resetText,0.85f)+15f).coerceIn(45f,97f),17f)
    val target=ClickTarget.SettingsReset
-   f.fill(reset,reset.h*0.5f,blend(0xff4b4b4e.toInt(),0xff5d5d61.toInt(),hot(target,reset)))
+   f.fill(reset,reset.h*0.5f,blend(theme.resetFill,theme.resetHover,hot(target,reset)))
    f.label(resetText,reset.x+3f,reset.y+reset.h*0.5f,0.85f,reset.w-6f,ink,centered=true,lineCenter=true)
    action(target,reset,radius=8.5f)
   } else {
    f.label(tr("settingsEmpty","No additional settings"),inset+1f,rowY+8.5f,0.77f,done.x-inset-8f,subdued,lineCenter=true)
   }
   snapshot=Snapshot(f,panel,body,if (accepting) focus else emptyList(),positions,sliders,desired,maxScroll,accepting)
+  choiceMenu.frame(width,height,pointerX,pointerY,state,f,choiceAnchor,dt)
  }
 
- fun paint(canvas:Render2D) { snapshot?.frame?.paint(canvas) }
+ fun paint(canvas:Render2D) {
+  snapshot?.frame?.paint(canvas)
+  choiceMenu.paint(canvas)
+ }
 
  fun hit(x:Float,y:Float):ClickTarget? {
+  if (choiceMenu.active) return choiceMenu.hit(x,y)
   val s=snapshot ?: return null
   if (!s.accepting) return null
   val f=s.frame
@@ -279,6 +301,7 @@ internal class SettingsModal {
  }
 
  fun canScroll(x:Float,y:Float):Boolean {
+  if (choiceMenu.active) return false
   val s=snapshot ?: return false
   val f=s.frame
   return s.accepting && s.viewport.contains((x-f.ox)/f.scale,(y-f.oy)/f.scale)
@@ -295,6 +318,7 @@ internal class SettingsModal {
  }
 
  fun fraction(target:ClickTarget.SettingSlider,screenX:Float):Float? {
+  if (choiceMenu.active) return null
   val s=snapshot ?: return null
   val rect=s.sliders[target] ?: return null
   if (!s.accepting) return null
@@ -303,12 +327,6 @@ internal class SettingsModal {
 
  companion object {
   private val white=0xffffffff.toInt()
-  private val ink=0xfff3f3f5.toInt()
-  private val subdued=0xffb7b7bd.toInt()
-  private val accent=0xff087aea.toInt()
-  private val focusRing=0xff87baff.toInt()
-  private val hairline=0x1fffffff
-  private val material=GlassMaterial.regular.copy(tint=0xb82e2e31.toInt(),saturation=0.25f,luminance=0.49f,clarity=0.04f,refraction=2.8f,bevel=7f,edge=0.09f,gloss=0.16f,fresnel=0.15f,shadow=0.08f,gyro=0.3f,ambientMix=0.08f,adaptiveContrast=0.14f,dispersion=0.05f)
   private val categoryColors=intArrayOf(0xff3279bd.toInt(),0xff7c8595.toInt(),0xffa75bb4.toInt(),0xff458b6d.toInt(),0xff6f747e.toInt())
   private val wordBreak=Regex("\\s+")
   private fun tr(k:String,d:String)=Component.translatableWithFallback("aperture.gui."+k,d).string

@@ -126,7 +126,7 @@ internal object ClickSymbols {
 
  fun clearSearch(f:ClickGuiFrame,x:Float,y:Float,s:Float,c:Int) {
   f.fill(PanelRect(x,y,s,s),s*0.5f,c)
-  cross(f,x+s*0.32f,y+s*0.32f,s*0.36f,s*0.115f,0xff343436.toInt())
+  cross(f,x+s*0.32f,y+s*0.32f,s*0.36f,s*0.115f,f.colors.clearCross)
  }
 
  fun close(f:ClickGuiFrame,x:Float,y:Float,ink:Int)=cross(f,x,y,5f,0.95f,ink)
@@ -172,7 +172,7 @@ internal object ClickSymbols {
   val u=t.coerceIn(0f,1f)
   val v=hot.coerceIn(0f,1f)
   val alpha=(ink ushr 24)/255f
-  val off=blend(0xff626264.toInt(),0xff68686a.toInt(),v)
+  val off=blend(f.colors.toggleOff,f.colors.toggleOffHot,v)
   val active=blend(ink or 0xff000000.toInt(),0xffe6f0ff.toInt(),v*0.06f)
   f.fill(PanelRect(x,y,w,h),h*0.5f,opacity(blend(off,active,u),alpha))
   val pad=h*0.084f

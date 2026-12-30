@@ -38,7 +38,7 @@ data class MediaTrack(
  }
 }
 
-internal data class LyricsQuery(val artist:String,val title:String,val durationMs:Long)
+internal data class LyricsQuery(val artist:String,val title:String,val durationMs:Long,val album:String="")
 
 internal fun interface LyricsProvider {
  fun read(query:LyricsQuery):List<LyricLine>?
@@ -75,15 +75,16 @@ internal object LocalLyrics {
   private var stamp:Stamp?=null
   private var lines:List<LyricLine> = emptyList()
 
-  fun read(directory:Path,track:MediaTrack):List<LyricLine> {
+  fun read(directory:Path,track:MediaTrack,useProvider:Boolean=true):List<LyricLine> {
    val names=listOf(fileName(track.artist,track.title),digest(track.id)+".lrc").distinct()
    readAt(directory,names)?.let { return it }
    localLibrary(directory)?.let { library ->
     readAt(library,names)?.let { return it }
    }
    stamp=null;lines=emptyList()
+   if (!useProvider) return emptyList()
    return try {
-    provider?.read(LyricsQuery(track.artist,track.title,track.durationMs.coerceAtLeast(0L)))?.asSequence()?.take(2048)
+    provider?.read(LyricsQuery(track.artist,track.title,track.durationMs.coerceAtLeast(0L),track.album))?.asSequence()?.take(2048)
      ?.filter { it.atMs>=0 }
      ?.map { LyricLine(it.atMs,it.text.trim().take(512)) }
      ?.filter { it.text.isNotBlank() }

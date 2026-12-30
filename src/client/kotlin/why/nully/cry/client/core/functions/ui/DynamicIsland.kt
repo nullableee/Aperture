@@ -10,6 +10,7 @@ import why.nully.cry.client.Aperture
 import why.nully.cry.client.appkit.activity.IslandActivities
 import why.nully.cry.client.appkit.activity.IslandActivity
 import why.nully.cry.client.appkit.activity.IslandKind
+import why.nully.cry.client.appkit.activity.ScreenshotPreview
 import why.nully.cry.client.appkit.activity.media.NowPlaying
 import why.nully.cry.client.appkit.views.DynamicIslandView
 import why.nully.cry.client.appkit.windows.ClickGuiScreen
@@ -25,8 +26,10 @@ class DynamicIsland:Function("Dynamic Island",Category.hud,"Live activities in a
  private val timers=setting(BooleanSetting("timers","Timers",true,"Show Spotlight countdown and completion"))
  private val stopwatch=setting(BooleanSetting("stopwatch","Stopwatch",true,"Show elapsed time from Spotlight"))
  private val notifications=setting(BooleanSetting("notifications","Module notifications",true,"Show recent module toggles"))
+ private val screenshots=setting(BooleanSetting("screenshots","Screenshot preview",true,"Briefly show the saved screenshot in the island"))
  private val expandAlerts=setting(BooleanSetting("expandAlerts","Expand timer alerts",true,"Expand the island when a timer completes")) { timers.value }
  private val music=setting(BooleanSetting("music","Now Playing",true,"Show the current track from a supported local media player"))
+ private val onlineLyrics=setting(BooleanSetting("onlineLyrics","Online lyrics (LRCLIB)",false,"Send track title, artist, album and duration to LRCLIB for synchronized lyrics")) { music.value }
  private val view=DynamicIslandView()
  @Volatile private var activities:List<IslandActivity> = emptyList()
  private var pinnedScreen:Screen?=null
@@ -37,6 +40,7 @@ class DynamicIsland:Function("Dynamic Island",Category.hud,"Live activities in a
 
  override fun onEnable() { refresh() }
  override fun onDisable() {
+  ScreenshotPreview.clear()
   if (mediaStarted) NowPlaying.stop()
   mediaStarted=false;activities=emptyList();pinnedScreen=null;lastScreen=null;paintedScreen=null;painted=false;view.reset()
  }
@@ -49,17 +53,25 @@ class DynamicIsland:Function("Dynamic Island",Category.hud,"Live activities in a
    mediaStarted=poll
    if (poll) NowPlaying.start() else NowPlaying.stop()
   }
+  if (poll) NowPlaying.onlineLyrics(onlineLyrics.value)
   val live=IslandActivities.snapshot(russian).filter {
    when (it.kind) {
     IslandKind.timer -> timers.value
     IslandKind.stopwatch -> stopwatch.value
     IslandKind.module -> notifications.value
     IslandKind.music -> music.value
+    IslandKind.screenshot -> screenshots.value
    }
   }
+  if (!wantsScreenshotPreview()) ScreenshotPreview.clear()
+  val shot=ScreenshotPreview.current()?.let { image ->
+   IslandActivity(image.id,IslandKind.screenshot,if (russian) "Снимок" else "Screenshot",
+    if (russian) "Сохранён" else "Saved","",null,false,thumbnail=image)
+  }
   val track=if (IslandPreview.active) IslandPreview.track() else if (poll) NowPlaying.snapshot() else null
-  if (track==null) { activities=live;return }
-  val result=ArrayList<IslandActivity>(live.size+1)
+  if (track==null) { activities=listOfNotNull(shot)+live;return }
+  val result=ArrayList<IslandActivity>(live.size+2)
+  if (shot!=null) result+=shot
   val alert=live.firstOrNull { it.kind==IslandKind.timer && !it.active }
   if (alert!=null) result+=alert
   result+=IslandActivity("music:"+track.id,IslandKind.music,track.title,track.artist,"",null,track.playing,track)
@@ -73,6 +85,8 @@ class DynamicIsland:Function("Dynamic Island",Category.hud,"Live activities in a
    is ClickGuiScreen -> screen.allowsIslandPresentation()
    else -> false
   }
+
+ internal fun wantsScreenshotPreview():Boolean=enabled && screenshots.value && !IslandPreview.active && visible(Minecraft.getInstance())
 
  internal fun presentsTimer():Boolean=enabled && timers.value && Minecraft.getInstance().let { visible(it) && it.gui.screen()==null }
 
@@ -97,7 +111,7 @@ class DynamicIsland:Function("Dynamic Island",Category.hud,"Live activities in a
   val live=activities
   val media=live.firstOrNull { it.kind==IslandKind.music }
   val pinned=screen!=null && pinnedScreen===screen
-  val shown=if (pinned && media!=null && live.firstOrNull()!==media) listOf(media)+live.filterNot { it===media } else live
+  val shown=if (pinned && media!=null && live.firstOrNull()?.kind!=IslandKind.screenshot && live.firstOrNull()!==media) listOf(media)+live.filterNot { it===media } else live
   val window=client.window
   val hover=screen is ChatScreen && media==null && client.isWindowActive && !client.mouseHandler.isMouseGrabbed &&
    view.contains(client.mouseHandler.getScaledXPos(window).toFloat(),client.mouseHandler.getScaledYPos(window).toFloat())

@@ -7,11 +7,6 @@ import why.nully.cry.client.appkit.views.opacity
 import kotlin.math.min
 
 internal object SettingsControls {
- private val accent=0xff0a75df.toInt()
- private val foreground=0xfff3f3f5.toInt()
- private val well=0xff454547.toInt()
- private val wellHot=0xff535355.toInt()
- private val track=0xff5d5d60.toInt()
  private val thumb=0xfffdfdfe.toInt()
 
  private fun valid(r:PanelRect)=r.x.isFinite() && r.y.isFinite() && r.w.isFinite() && r.h.isFinite() && r.w>0f && r.h>0f
@@ -20,7 +15,7 @@ internal object SettingsControls {
  private fun sliderInset(r:PanelRect)=min(r.h*0.5f,r.w*0.49f)
  private fun sliderSpan(r:PanelRect)=r.w-2f*sliderInset(r)
 
- fun toggle(f:ClickGuiFrame,r:PanelRect,on:Float,hot:Float,ink:Int=accent) {
+ fun toggle(f:ClickGuiFrame,r:PanelRect,on:Float,hot:Float,ink:Int=f.colors.controlAccent) {
   if (!valid(r)) return
   ClickSymbols.toggle(f,r.x,r.y,r.w,r.h,unit(on),unit(hot),ink)
  }
@@ -30,7 +25,7 @@ internal object SettingsControls {
   return unit((x-r.x-sliderInset(r))/sliderSpan(r))
  }
 
- fun slider(f:ClickGuiFrame,r:PanelRect,fraction:Float,hot:Float,ink:Int=accent) {
+ fun slider(f:ClickGuiFrame,r:PanelRect,fraction:Float,hot:Float,ink:Int=f.colors.controlAccent) {
   if (!valid(r)) return
   val t=unit(fraction)
   val alpha=(ink ushr 24)/255f
@@ -42,7 +37,7 @@ internal object SettingsControls {
   val y=middle(r)
   val x=start+span*t
   val rail=PanelRect(start-h*0.5f,y-h*0.5f,span+h,h)
-  f.fill(rail,h*0.5f,opacity(blend(track,wellHot,hover*0.22f),alpha))
+  f.fill(rail,h*0.5f,opacity(blend(f.colors.controlTrack,f.colors.controlWellHot,hover*0.22f),alpha))
   if (t>0f) {
    val progress=PanelRect(rail.x,rail.y,span*t+h,h)
    f.fill(progress,h*0.5f,ink)
@@ -55,18 +50,18 @@ internal object SettingsControls {
  private fun button(f:ClickGuiFrame,r:PanelRect,hot:Float,ink:Int) {
   val radius=min(4f,r.h*0.26f)
   val a=(ink ushr 24)/255f
-  f.fill(r,radius,opacity(blend(well,wellHot,unit(hot)),a))
-  f.stroke(r,radius,min(0.45f,r.h*0.05f),opacity(0x24ffffff,a))
+  f.fill(r,radius,opacity(blend(f.colors.controlWell,f.colors.controlWellHot,unit(hot)),a))
+  f.stroke(r,radius,min(0.45f,r.h*0.05f),opacity(f.colors.controlStroke,a))
  }
 
- fun shortcut(f:ClickGuiFrame,r:PanelRect,label:String,hot:Float,ink:Int=foreground) {
+ fun shortcut(f:ClickGuiFrame,r:PanelRect,label:String,hot:Float,ink:Int=f.colors.ink) {
   if (!valid(r)) return
   button(f,r,hot,ink)
   val pad=min(3.2f,r.w*0.18f)
   f.label(label,r.x+pad,middle(r),min(0.84f,r.h*0.067f),r.w-2f*pad,ink,centered=true,lineCenter=true)
  }
 
- fun choice(f:ClickGuiFrame,r:PanelRect,label:String,hot:Float,ink:Int=foreground) {
+ fun choice(f:ClickGuiFrame,r:PanelRect,label:String,hot:Float,ink:Int=f.colors.ink) {
   if (!valid(r)) return
   button(f,r,hot,ink)
   val icon=min(6f,min(r.h*0.42f,r.w*0.35f))
@@ -87,10 +82,10 @@ internal object SettingsControls {
    f.fill(PanelRect(r.x+w,r.y+h,w,h),min(radius,min(w,h)*0.5f),0xff737378.toInt())
   }
   f.fill(r,radius,argb)
-  f.stroke(r,radius,min(0.5f,min(r.h,r.w)*0.08f),0x38ffffff)
+  f.stroke(r,radius,min(0.5f,min(r.h,r.w)*0.08f),f.colors.swatchStroke)
  }
 
- fun color(f:ClickGuiFrame,r:PanelRect,argb:Int,hot:Float,ink:Int=foreground) {
+ fun color(f:ClickGuiFrame,r:PanelRect,argb:Int,hot:Float,ink:Int=f.colors.ink) {
   if (!valid(r)) return
   button(f,r,hot,ink)
   val pad=min(2.2f,min(r.h,r.w)*0.16f)
@@ -111,7 +106,7 @@ internal object SettingsControls {
    val s=PanelRect(cell.x+(cell.w-d)*0.5f,cell.y+(cell.h-d)*0.5f,d,d)
    if (colors[i]==selected || hotIndex==i) {
     val ring=min(1.3f,min(cell.w,cell.h)*0.08f)
-    val mark=if (colors[i]==selected) accent else 0x58ffffff
+    val mark=if (colors[i]==selected) f.colors.controlAccent else f.colors.swatchHover
     f.stroke(s.inset(-ring),min(4.5f,d*0.28f+ring),ring*0.75f,mark)
    }
    swatch(f,s,colors[i])

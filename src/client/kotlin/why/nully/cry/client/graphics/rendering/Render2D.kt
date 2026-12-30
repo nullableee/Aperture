@@ -32,6 +32,7 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
  private class Strokes(val clip:ClipRect?,val items:MutableList<StrokeDraw>):Command
  private class Artwork(val clip:ClipRect?,val item:ArtworkDraw):Command
  private class Glass(val clip:ClipRect?,val item:GlassDraw):Command
+ private data object Backdrop:Command
  private class Liquids(val clip:ClipRect?,val items:MutableList<LiquidDraw>):Command
  private class Genie(val clip:ClipRect?,val item:GenieDraw,val contents:List<Command>,val glass:Boolean):Command
 
@@ -150,6 +151,11 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
   else commands.add(Text(bounds,face,arrayListOf(run)))
  }
 
+ fun refreshBackdrop() {
+  ensureOpen()
+  if (commands.lastOrNull()!=Backdrop) commands.add(Backdrop)
+ }
+
  fun blur(x:Float,y:Float,width:Float,height:Float,radius:Float=0f,power:Float=2f) {
   glass(GlassDraw(x,y,width,height,radius,GlassMaterial.blur,power))
  }
@@ -248,6 +254,12 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
     is Artwork -> ArtworkBatch.draw(target,width,height,command.item,command.clip)
     is Text -> MsdfBatch.draw(target,width,height,command.face,command.runs,command.clip)
     is Glass -> GlassRenderer.draw(target,width,height,command.item,command.clip)
+    Backdrop -> {
+     if (glass && queued.subList(index+1,queued.size).any { it is Glass }) {
+      if (active) GlassRenderer.endFrame()
+      GlassRenderer.beginFrame(target);active=true
+     }
+    }
     is PresentationBlur -> {
      if (active) { GlassRenderer.endFrame();active=false }
      PresentationBlurRenderer.draw(target,width,height,command.clip,command.step) { image -> renderCommands(image,command.contents,command.glass) }

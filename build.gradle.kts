@@ -83,3 +83,33 @@ publishing {
   register<MavenPublication>("mavenJava") { from(components["java"]) }
  }
 }
+
+// Exercise the client renderer on the actual pinned game classpath; no window or world needed.
+val checkWorldRender=tasks.register<JavaExec>("checkWorldRender") {
+ group="verification"
+ dependsOn("clientClasses")
+ classpath=sourceSets["client"].runtimeClasspath
+ mainClass.set(layout.projectDirectory.file("tests/WorldRenderProbe.java").asFile.absolutePath)
+ workingDir=layout.buildDirectory.get().asFile
+}
+val compileModuleToggleProbe=tasks.register<JavaCompile>("compileModuleToggleProbe") {
+ dependsOn("clientClasses")
+ source(files("tests/ModuleToggleProbe.java"))
+ classpath=sourceSets["client"].runtimeClasspath
+ destinationDirectory.set(layout.buildDirectory.dir("probes/module-toggle"))
+}
+val checkModuleToggle=tasks.register<JavaExec>("checkModuleToggle") {
+ group="verification"
+ dependsOn(compileModuleToggleProbe)
+ classpath=sourceSets["client"].runtimeClasspath+files(compileModuleToggleProbe.flatMap { it.destinationDirectory })
+ mainClass.set("ModuleToggleProbe")
+ workingDir=layout.buildDirectory.get().asFile
+}
+val checkAppearanceMigration=tasks.register<JavaExec>("checkAppearanceMigration") {
+ group="verification"
+ dependsOn("clientClasses")
+ classpath=sourceSets["client"].runtimeClasspath
+ mainClass.set(layout.projectDirectory.file("tests/AppearanceMigrationProbe.java").asFile.absolutePath)
+ workingDir=layout.buildDirectory.get().asFile
+}
+tasks.named("check") { dependsOn(checkWorldRender,checkModuleToggle,checkAppearanceMigration) }

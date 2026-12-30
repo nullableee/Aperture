@@ -31,6 +31,8 @@ sealed interface ClickTarget {
  data class SettingToggle(val setting:BooleanSetting):ClickTarget
  data class SettingSlider(val setting:FloatSetting):ClickTarget
  data class SettingChoice(val setting:ChoiceSetting,val direction:Int=1):ClickTarget
+ data class SettingChoiceOption(val setting:ChoiceSetting,val optionId:String):ClickTarget
+ data object SettingChoiceDismiss:ClickTarget
  data class SettingColor(val setting:ColorSetting,val color:Int):ClickTarget
  data class Toggle(val function:Function):ClickTarget
  data class Bind(val function:Function):ClickTarget
@@ -68,7 +70,10 @@ data class ClickGuiState(
  val modeMenuOpen:Boolean=false,
  val viewOption:SpotlightViewOption=SpotlightViewOption.default(mode),
  val presentationScaleProgress:Float?=null,
- val quickKeys:Map<String,String> = emptyMap()
+ val quickKeys:Map<String,String> = emptyMap(),
+ val choiceMenu:ChoiceSetting?=null,
+ val choiceFocus:String?=null,
+ val choiceScroll:Float=0f
 )
 
 internal class ClickNavigation(initial:Category=Category.visual) {

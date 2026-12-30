@@ -22,7 +22,7 @@ internal fun blend(a:Int,b:Int,t:Float):Int {
  return c(24) or c(16) or c(8) or c(0)
 }
 
-internal class ClickGuiFrame @JvmOverloads constructor(val ox:Float,val oy:Float,val scale:Float,val alpha:Float,private val defaultFace:MsdfFace=MsdfFace.regular,private val optical:Boolean=false) {
+internal class ClickGuiFrame @JvmOverloads constructor(val ox:Float,val oy:Float,val scale:Float,val alpha:Float,private val defaultFace:MsdfFace=MsdfFace.regular,private val optical:Boolean=false,val colors:GuiPalette=GuiPalette.current) {
  private sealed interface Shape {
   data class Fill(val r:PanelRect,val radius:Float,val color:Int):Shape
   data class Shadow(val r:PanelRect,val radius:Float,val sigma:Float,val color:Int):Shape
@@ -40,7 +40,7 @@ internal class ClickGuiFrame @JvmOverloads constructor(val ox:Float,val oy:Float
  private val labels=ArrayList<Text>(36)
  private val actions=ArrayList<Hit>(24)
  var clip:PanelRect?=null
- var dimColor=0x24080b12
+ var dimColor=colors.dim
 
  fun shadow(r:PanelRect,radius:Float,sigma:Float,color:Int) { surface+=Layer(Shape.Shadow(r,radius,sigma,color),clip) }
  fun fill(r:PanelRect,radius:Float,color:Int) { surface+=Layer(Shape.Fill(r,radius,color),clip) }
@@ -79,7 +79,7 @@ internal class ClickGuiFrame @JvmOverloads constructor(val ox:Float,val oy:Float
   val bias=inkBias(face,fontSize,weight)
   labels+=Text(singleLine.replace(s," "),x,top,fontSize,width,color,face,bias,centered,clip)
  }
- fun edit(s:String,x:Float,y:Float,width:Float,caret:Int,selection:Int,cursor:Boolean,size:Float=1f,color:Int=0xfff3f6fc.toInt(),caretColor:Int=0xffacd5ff.toInt(),selectionColor:Int=0x99517dac.toInt(),lineCenter:Boolean=false) {
+ fun edit(s:String,x:Float,y:Float,width:Float,caret:Int,selection:Int,cursor:Boolean,size:Float=1f,color:Int=colors.editInk,caretColor:Int=colors.editCaret,selectionColor:Int=colors.editSelection,lineCenter:Boolean=false) {
   if (width<=0f || size<=0f) return
   val fontSize=size*em
   val face=face(size,MsdfWeight.regular)
