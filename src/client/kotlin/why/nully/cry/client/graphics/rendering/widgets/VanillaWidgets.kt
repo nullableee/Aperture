@@ -12,16 +12,41 @@ import org.joml.Matrix3x2fc
 import why.nully.cry.client.core.config.Appearance
 import why.nully.cry.client.core.config.AppearanceStore
 import why.nully.cry.client.core.config.GlassPreference
+import why.nully.cry.client.graphics.animation.MotionSpring
 import why.nully.cry.client.graphics.composition.ClipRect
 import why.nully.cry.client.graphics.materials.GlassDraw
 import why.nully.cry.client.graphics.materials.GlassMaterial
 import why.nully.cry.client.graphics.materials.GlassPanel
+import why.nully.cry.client.graphics.rendering.shapes.LiquidDraw
 import kotlin.math.*
 
 internal object VanillaWidgets {
  enum class Kind { button, highlighted, disabled, checkbox, checkboxHighlighted, checked, checkedHighlighted, slider }
  data class Palette(val top:Int,val bottom:Int,val rim:Int)
  data class SliderLayout(val start:Float,val end:Float,val thumb:Float,val trackY:Float,val radius:Float,val labelBottom:Int)
+ data class SliderPose(val center:Float,val pressure:Float,val deformation:Float)
+ class SliderMotion {
+  private val lead=MotionSpring(response=.10f)
+  private val trail=MotionSpring(response=.24f)
+  private val press=MotionSpring(response=.16f)
+  private var last=0L
+  private var start=Float.NaN
+  private var end=Float.NaN
+
+  fun sample(layout:SliderLayout,pressed:Boolean,now:Long):SliderPose {
+   val reset=last==0L || now<last || now-last>500_000_000L || start!=layout.start || end!=layout.end
+   val dt=if (reset) 0f else ((now-last)*1e-9f).coerceIn(0f,.05f)
+   if (reset) { lead.snap(layout.thumb);trail.snap(layout.thumb);press.snap(if (pressed) 1f else 0f) }
+   start=layout.start;end=layout.end;last=now
+   val pressure=press.step(if (pressed) 1f else 0f,dt).coerceIn(0f,1f)
+   if (!pressed && pressure<.01f) {
+    lead.snap(layout.thumb);trail.snap(layout.thumb)
+    return SliderPose(layout.thumb,0f,0f)
+   }
+   val a=lead.step(layout.thumb,dt);val b=trail.step(layout.thumb,dt)
+   return SliderPose(a.coerceIn(start,end),pressure,tanh((a-b)/7f)*pressure)
+  }
+ }
  private enum class Part { all, body, accent }
  private data class Point(val x:Float,val y:Float)
  private val directions=Array(24) {
@@ -55,7 +80,9 @@ internal object VanillaWidgets {
   if (!validBox(x,y,width,height) || width<20 || height<17 || !value.isFinite()) return null
   val start=x+4f;val end=x+width-4f
   val thumb=start+(value.coerceIn(0.0,1.0)*(width-8)).toInt()
-  return SliderLayout(start,end,thumb,y+height-4f,3.5f,y+height-8)
+  val labelBottom=y+min(10,height-9)
+  val railHeight=y+height-labelBottom
+  return SliderLayout(start,end,thumb,labelBottom+railHeight*.5f,min(3.75f,(railHeight-1f)*.5f),labelBottom)
  }
 
  @JvmStatic fun sprite(graphics:GuiGraphicsExtractor?,pipeline:GuiPipeline,sprite:Identifier,x:Int,y:Int,width:Int,height:Int,tint:Int):Boolean {
@@ -69,11 +96,44 @@ internal object VanillaWidgets {
   return true
  }
 
- @JvmStatic fun slider(graphics:GuiGraphicsExtractor,x:Int,y:Int,width:Int,height:Int,value:Double,active:Boolean,highlighted:Boolean,alpha:Float):Boolean {
+ @JvmStatic fun slider(graphics:GuiGraphicsExtractor,x:Int,y:Int,width:Int,height:Int,value:Double,active:Boolean,highlighted:Boolean,alpha:Float,motion:SliderMotion,pressed:Boolean):Boolean {
   val layout=sliderLayout(x,y,width,height,value) ?: return false
-  add(graphics,x,y,width,height,Kind.slider,active,active && highlighted,Math.round(alpha.coerceIn(0f,1f)*255f),layout)
+  val amount=Math.round(alpha.coerceIn(0f,1f)*255f)
+  val state=motion.sample(layout,active && pressed,System.nanoTime())
+  if (amount>0) {
+   val light=AppearanceStore.current==Appearance.light
+   val element=element(graphics.pose(),graphics.scissorStack.peek(),x,y,width,height,Kind.slider,light,active,active && highlighted,amount,layout) as? Element
+   if (element!=null) {
+    graphics.guiRenderState.addGuiElement(element.copy(part=Part.body))
+    val knob=element.copy(part=Part.accent,sliderPose=state)
+    val lens=if (active && state.pressure>.01f) droplet(element.pose,element.rectangle,x,y,width,height,layout,state,amount) else null
+    graphics.guiRenderState.addGuiElement(if (lens==null) knob else LiquidMarker(lens.first,lens.second,knob))
+   }
+  }
   WidgetLabels.mark(graphics,x,y,width,height)
   return true
+ }
+
+ @JvmStatic fun droplet(pose:Matrix3x2fc,bounds:ScreenRectangle,x:Int,y:Int,width:Int,height:Int,layout:SliderLayout,state:SliderPose,alpha:Int):Pair<LiquidDraw,ClipRect>? {
+  val scale=pose.m00()
+  if (!scale.isFinite() || scale<=0f || !pose.m11().isFinite() || !pose.m01().isFinite() || !pose.m10().isFinite() || abs(pose.m11()-scale)>1e-5f || abs(pose.m01())>1e-5f || abs(pose.m10())>1e-5f ||
+   !pose.m20().isFinite() || !pose.m21().isFinite() || alpha !in 1..255 || !validBox(x,y,width,height) || width<20 || height<17 ||
+   !state.center.isFinite() || !state.pressure.isFinite() || !state.deformation.isFinite() || state.pressure<=.01f) return null
+  val shape=knobShape(x,width,layout,state)
+  val item=shape.copy(centerX=shape.centerX*scale+pose.m20(),y=shape.y*scale+pose.m21(),width=shape.width*scale,height=shape.height*scale,opacity=alpha/255f)
+  val clip=ClipRect(bounds.left().toFloat(),bounds.top().toFloat(),bounds.right().toFloat(),bounds.bottom().toFloat())
+  if (clip.empty || !item.centerX.isFinite() || !item.y.isFinite() || !item.width.isFinite() || !item.height.isFinite()) return null
+  return item to clip
+ }
+
+ private fun knobShape(x:Int,width:Int,layout:SliderLayout,state:SliderPose):LiquidDraw {
+  val p=state.pressure.coerceIn(0f,1f)
+  val available=2f*(layout.trackY-layout.labelBottom)
+  val h=min(available*.88f,7.5f+2f*p)
+  val w=8f+10f*p
+  val item=LiquidDraw(state.center,layout.trackY-h*.5f,w,h,p*(.24f+.76f*abs(state.deformation).coerceIn(0f,1f)),state.deformation.coerceIn(-1f,1f),0x382a2e34,0x1611161d,0x806e7680)
+  val extent=min(item.extentX+.65f,width*.5f)
+  return item.copy(centerX=state.center.coerceIn(x+extent,x+width-extent))
  }
 
  private fun add(graphics:GuiGraphicsExtractor,x:Int,y:Int,width:Int,height:Int,kind:Kind,active:Boolean,highlighted:Boolean,alpha:Int,layout:SliderLayout?) {
@@ -90,11 +150,8 @@ internal object VanillaWidgets {
 
  @JvmStatic fun element(original:Matrix3x2fc,scissor:ScreenRectangle?,x:Int,y:Int,width:Int,height:Int,kind:Kind,light:Boolean,active:Boolean,highlighted:Boolean,alpha:Int,layout:SliderLayout?):GuiElementRenderState? {
   val pose=Matrix3x2f(original)
-  val rectangle=if (kind==Kind.slider) {
-   val slider=layout ?: return null
-   val top=floor(slider.trackY-slider.radius).toInt();val bottom=ceil(slider.trackY+slider.radius).toInt()
-   ScreenRectangle(x,top,width,bottom-top)
-  } else ScreenRectangle(x,y,width,height)
+  if (kind==Kind.slider && layout==null) return null
+  val rectangle=ScreenRectangle(x,y,width,height)
   val transformed=rectangle.transformMaxBounds(pose)
   val bounds=if (scissor==null) transformed else scissor.intersection(transformed) ?: return null
   return Element(pose,scissor,bounds,x,y,width,height,kind,palette(light,active,highlighted),light,active,highlighted,alpha,layout)
@@ -125,12 +182,16 @@ internal object VanillaWidgets {
   return min(width,height)*(if (checkbox) .28f else if (width<=height*1.25f) .34f else .45f)
  }
 
+ private class LiquidMarker(override val liquid:LiquidDraw,override val clip:ClipRect,val fallback:Element):GuiElementRenderState by fallback,NativeLiquidMarker {
+  override fun bounds()=fallback.bounds()
+ }
+
  private class Marker(override val panel:GlassPanel,val fallback:Element):GuiElementRenderState by fallback,NativeGlassMarker {
   override fun bounds()=fallback.bounds()
  }
 
  private data class Element(val pose:Matrix3x2fc,val scissor:ScreenRectangle?,val rectangle:ScreenRectangle,val x:Int,val y:Int,val width:Int,val height:Int,
-  val kind:Kind,val palette:Palette,val light:Boolean,val active:Boolean,val highlighted:Boolean,val alpha:Int,val layout:SliderLayout?,val part:Part=Part.all):GuiElementRenderState {
+  val kind:Kind,val palette:Palette,val light:Boolean,val active:Boolean,val highlighted:Boolean,val alpha:Int,val layout:SliderLayout?,val part:Part=Part.all,val sliderPose:SliderPose?=null):GuiElementRenderState {
   override fun pipeline()=GuiPipeline.DEFAULT
   override fun textureSetup()=TextureSetup.noTexture()
   override fun scissorArea()=scissor
@@ -138,17 +199,27 @@ internal object VanillaWidgets {
 
   override fun buildVertices(out:VertexConsumer) {
    if (kind==Kind.slider) {
-    val (start,end,thumb,cy,r)=layout ?: return
+    val slide=layout ?: return
+    val (start,end,thumb,cy,r)=slide
     val well=if (active) {
-     if (light) 0xff77818e.toInt() else 0xff535c69.toInt()
-    } else if (light) 0xff5d636d.toInt() else 0xff454b55.toInt()
-    rounded(out,start-1.2f,cy-1.2f,end+1.2f,cy+1.2f,1.2f,Palette(well,well,well),0f,alpha,pose)
-    if (thumb>start) {
-     val blue=if (active) 0xff0a84ff.toInt() else 0xff78889b.toInt()
-     rounded(out,start-1.2f,cy-1.2f,thumb+1.2f,cy+1.2f,1.2f,Palette(blue,blue,blue),0f,alpha,pose)
+     if (light) 0xff626e7e.toInt() else 0xff444b57.toInt()
+    } else if (light) 0xff626872.toInt() else 0xff393e47.toInt()
+    if (part!=Part.accent) {
+     val left=x+1f;val right=x+width-1f
+     rounded(out,left,cy-r,right,cy+r,r,Palette(well,well,if (active && highlighted) 0xffa4caff.toInt() else well),if (active && highlighted) .5f else 0f,alpha,pose)
+     if (thumb>start) {
+      val fillRight=min(right,left+(right-left)*(thumb-start)/(end-start))
+      val blue=if (active) 0xff176bd1.toInt() else 0xff616e81.toInt()
+      if (fillRight-left>.1f) rounded(out,left,cy-r,fillRight,cy+r,min(r,(fillRight-left)*.5f),Palette(blue,blue,blue),0f,alpha,pose)
+     }
     }
-    val knob=if (active) Palette(0xfffafcff.toInt(),0xffe1e9f2.toInt(),if (highlighted) 0xff4b9dff.toInt() else 0xff9caab9.toInt()) else Palette(0xffa8b0bf.toInt(),0xff8893a4.toInt(),0xff707b8c.toInt())
-    rounded(out,thumb-r,cy-r,thumb+r,cy+r,r,knob,if (active && highlighted) .65f else .4f,alpha,pose)
+    if (part!=Part.body) {
+     val state=sliderPose ?: SliderPose(thumb,0f,0f)
+     val shape=knobShape(x,width,slide,state)
+     val extent=min(shape.width*.5f+shape.gap*.5f,width*.5f)
+     val knob=if (active) Palette(0xfffafcff.toInt(),0xffdce6f1.toInt(),0xffbac9da.toInt()) else Palette(0xffa8b0bf.toInt(),0xff8893a4.toInt(),0xff707b8c.toInt())
+     rounded(out,shape.centerX-extent,shape.y,shape.centerX+extent,shape.y+shape.height,shape.radius,knob,.35f,alpha,pose)
+    }
     return
    }
    val checked=kind==Kind.checked || kind==Kind.checkedHighlighted

@@ -77,9 +77,9 @@ class VanillaWidgetsProbe {
    var s=VanillaWidgets.sliderLayout(x,y,w,h,value);
    expect(near(s.getStart(),x+4)&&near(s.getEnd(),x+w-4),"track maps vanilla input range");
    expect(near(s.getThumb(),s.getStart()+(int)(Math.clamp(value,0.0,1.0)*(w-8))),"matches native handle center");
-   expect(s.getThumb()-s.getRadius()>=x&&s.getThumb()+s.getRadius()<=x+w&&s.getTrackY()+s.getRadius()<=y+h,"thumb stays in original hitbox");
-   expect(s.getLabelBottom()<=s.getTrackY()-s.getRadius(),"label lane above track");
-   expect(near(s.getRadius(),3.5f),"modest 7px knob");
+   expect(s.getThumb()>=x+4&&s.getThumb()<=x+w-4&&s.getTrackY()+s.getRadius()<=y+h,"native mapping and substantial pill stay in hitbox");
+   expect(s.getLabelBottom()==y+10 && s.getTrackY()-s.getRadius()>=s.getLabelBottom(),"label gets separate upper lane");
+   expect(near(s.getRadius(),3.75f),"7.5px substantial pill rail");
   }
   var original=new Matrix3x2f().translate(10,20);
   var clip=new ScreenRectangle(16,26,25,15);
@@ -99,11 +99,25 @@ class VanillaWidgetsProbe {
   }
   var sliderLayout=VanillaWidgets.sliderLayout(0,0,80,20,.5);
   var slider=VanillaWidgets.element(new Matrix3x2f(),null,0,0,80,20,Kind.slider,true,true,false,255,sliderLayout);
-  expect(slider.bounds().height()<=8 && slider.bounds().top()>=sliderLayout.getLabelBottom(),"slider reserves only track/knob geometry below label");
+  expect(slider.bounds().height()==20 && slider.bounds().top()==0,"slider has a substantial pill track");
   var on=mesh(new Matrix3x2f(),null,0,0,80,20,Kind.slider,true,true,false,255,.5);
-  expect(on.points.size()<=672 && on.points.stream().allMatch(p->p[1]>=sliderLayout.getLabelBottom()),"minimal slider mesh has no full widget plate");
+  expect(on.points.size()<=768 && on.points.stream().allMatch(p->p[1]>=10)&&on.points.stream().anyMatch(p->p[1]>17),"thick pill remains in lower lane");
   var off=mesh(new Matrix3x2f(),null,0,0,80,20,Kind.slider,true,false,true,255,.5);
   expect(on.points.size()==off.points.size()&&!on.colors.equals(off.colors),"disabled slider keeps geometry and changes palette");
+  var motion=new VanillaWidgets.SliderMotion();
+  var initial=motion.sample(VanillaWidgets.sliderLayout(0,0,80,20,0),false,1_000_000_000L);
+  var moving=motion.sample(VanillaWidgets.sliderLayout(0,0,80,20,1),true,1_032_000_000L);
+  expect(initial.getPressure()==0 && moving.getPressure()>0 && moving.getPressure()<1 && moving.getDeformation()>0,"press and drag morph evolve continuously");
+  var drop=VanillaWidgets.droplet(new Matrix3x2f().translate(4,5).scale(2),new ScreenRectangle(4,5,160,40),0,0,80,20,
+   VanillaWidgets.sliderLayout(0,0,80,20,1),moving,255);
+  expect(drop!=null && drop.getFirst().getAmount()>0 && drop.getFirst().getWidth()>12 && drop.getFirst().getOpacity()==1f,"active droplet uses exact liquid lens geometry and transformed opacity");
+  expect(drop.getSecond().getLeft()==4 && drop.getSecond().getBottom()==45,"liquid lens clip follows native widget");
+  expect(drop.getFirst().getY()+drop.getFirst().getHeight()*.5f-drop.getFirst().getExtentY()>=25f && drop.getFirst().getY()+drop.getFirst().getHeight()*.5f+drop.getFirst().getExtentY()<=45f,"pressed lens stays below label and inside the row");
+  expect(VanillaWidgets.droplet(new Matrix3x2f().rotate(.5f),new ScreenRectangle(0,0,80,20),0,0,80,20,sliderLayout,moving,255)==null,"rotated lens uses native fallback");
+  var released=motion.sample(VanillaWidgets.sliderLayout(0,0,80,20,1),false,1_064_000_000L);
+  expect(released.getPressure()>0 && released.getPressure()<1,"release remains animated");
+  var settled=motion.sample(VanillaWidgets.sliderLayout(0,0,80,20,1),false,2_000_000_000L);
+  expect(settled.getPressure()==0 && near(settled.getCenter(),76),"hidden or stalled widget settles safely");
   var check=mesh(new Matrix3x2f(),null,0,0,17,17,Kind.checked,false,true,false,255,0);
   var box=mesh(new Matrix3x2f(),null,0,0,17,17,Kind.checkbox,false,true,false,255,0);
   expect(check.points.size()==box.points.size()+8,"checked adds a two-stroke glyph instead of changing layout");
@@ -131,6 +145,9 @@ class VanillaWidgetsProbe {
   expect(order.equals(List.of("0:1","failed","1:14")),"failed capture keeps all subsequent native fallback draws");
   expect(NativeGuiBridge.plan(List.of(new NativeGuiBridge.Marker(0,2,a),new NativeGuiBridge.Marker(1,1,b)),4).stream().noneMatch(NativeGuiBridge.Layer::getCaptured),"nonmonotonic layer marker ordering fails closed");
   expect(NativeGuiBridge.plan(markers,0).stream().noneMatch(NativeGuiBridge.Layer::getCaptured),"zero capture budget uses native fallback");
+  var surfaces=NativeGuiBridge.planSurfaces(List.of(new NativeGuiBridge.Marker(1,1,a),new NativeGuiBridge.Marker(2,1,b),
+   new NativeGuiBridge.Marker(3,2,b),new NativeGuiBridge.Marker(4,3,a)),java.util.Set.of(2,3),1,1);
+  expect(surfaces.size()==4 && surfaces.get(0).getCaptured() && surfaces.get(1).getCaptured() && !surfaces.get(2).getCaptured() && !surfaces.get(3).getCaptured(),"glass and one active lens have independent bounded captures in native order");
   System.out.println("PASS: "+checks+" vanilla widget checks (mesh, palette, clipping and layout; no GPU assertion)");
  }
 }

@@ -53,16 +53,16 @@ internal object LiquidBatch {
   return next
  }
 
- fun draw(target:RenderTarget,w:Float,h:Float,items:List<LiquidDraw>,clip:ClipRect?) {
-  if (items.isEmpty() || !w.isFinite() || !h.isFinite() || w<=0f || h<=0f) return
+ fun draw(target:RenderTarget,w:Float,h:Float,items:List<LiquidDraw>,clip:ClipRect?):Boolean {
+  if (items.isEmpty() || !w.isFinite() || !h.isFinite() || w<=0f || h<=0f) return false
   RenderSystem.assertOnRenderThread()
-  val view=target.colorTextureView ?: return
+  val view=target.colorTextureView ?: return false
   val pw=view.getWidth(0);val ph=view.getHeight(0)
-  if (pw<=0 || ph<=0) return
+  if (pw<=0 || ph<=0) return false
   val scissor=clip?.pixels(pw,ph,w,h)
-  if (scissor!=null && (scissor.width<=0 || scissor.height<=0)) return
+  if (scissor!=null && (scissor.width<=0 || scissor.height<=0)) return false
   val sx=2f/w;val sy=2f/h
-  val source=target.colorTexture ?: return
+  val source=target.colorTexture ?: return false
   val copy=snapshot(pw,ph,source.format)
   val encoder=RenderSystem.getDevice().createCommandEncoder()
   encoder.copyTextureToTexture(source,checkNotNull(copy.colorTexture),0,0,0,0,0,pw,ph)
@@ -88,6 +88,7 @@ internal object LiquidBatch {
    pass.setVertexBuffer(0,slice)
    pass.draw(4,items.size,0,0)
   }
+  return true
  }
 
  private fun rgba(data:ByteBuffer,color:Int) {

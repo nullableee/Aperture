@@ -18,7 +18,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import why.nully.cry.client.graphics.rendering.widgets.NativeGuiBridge;
-import why.nully.cry.client.graphics.rendering.widgets.NativeGlassMarker;
 
 @Mixin(GuiRenderer.class)
 abstract class GuiRendererMixin {
@@ -47,7 +46,7 @@ abstract class GuiRendererMixin {
  @Inject(method="addElementToMesh(Lnet/minecraft/client/renderer/state/gui/GuiElementRenderState;)V",at=@At("RETURN"))
  private void aperture$afterElement(GuiElementRenderState element,CallbackInfo ci) {
   if (aperture$bridge.accepts(element)) {
-   aperture$bridge.record(draws.size()-1,(NativeGlassMarker)element);
+   aperture$bridge.record(draws.size()-1,element);
    previousDraw=null;
   }
  }
