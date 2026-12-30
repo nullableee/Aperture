@@ -75,9 +75,11 @@ internal object WidgetLabels {
   }
  }
 
- private data class Glyph(val x:Float,val y:Float,val r:Float,val b:Float,val u0:Float,val v0:Float,val u1:Float,val v1:Float,val color:Int)
+ private data class Glyph(val x:Float,val y:Float,val r:Float,val b:Float,val u0:Float,val v0:Float,val u1:Float,val v1:Float,val color:Int,val face:MsdfFace)
 
  data class Styled(val text:String,val colors:List<Int>)
+
+ private fun symbolAtlas()=try { MsdfText.atlas(MsdfFace.widgetSymbols).takeIf { it.range==4f && it.edge==.5f && it.pixelsPerEm==48f && it.supports(0xd7) && it.hasInk(0xd7) } } catch (_:Exception) { null }
 
  @JvmStatic fun styled(sequence:FormattedCharSequence,alpha:Float,face:MsdfFace):Styled? {
   if (!alpha.isFinite()) return null
@@ -86,13 +88,14 @@ internal object WidgetLabels {
   val opacity=(alpha.coerceIn(0f,1f)*255f).roundToInt() shl 24
   val accepted=sequence.accept { _,style,cp ->
    val type=Character.getType(cp)
-   if (text.length>=512 || Character.isISOControl(cp) || !atlas.supports(cp) || Character.getDirectionality(cp) in RTL ||
+   val source=if (atlas.supports(cp)) atlas else if (cp==0xd7) symbolAtlas() else null
+   if (text.length>=512 || Character.isISOControl(cp) || source==null || Character.getDirectionality(cp) in RTL ||
     type==Character.NON_SPACING_MARK.toInt() || type==Character.COMBINING_SPACING_MARK.toInt() || type==Character.ENCLOSING_MARK.toInt() ||
     style.font!=FontDescription.DEFAULT || style.isBold || style.isItalic || style.isUnderlined || style.isStrikethrough || style.isObfuscated ||
     style.clickEvent!=null || style.hoverEvent!=null || style.shadowColor!=null || style.insertion!=null) false
    else {
     text.appendCodePoint(cp)
-    if (atlas.hasInk(cp)) colors+=opacity or (style.color?.value ?: 0xffffff)
+    if (source.hasInk(cp)) colors+=opacity or (style.color?.value ?: 0xffffff)
     true
    }
   }
@@ -125,27 +128,31 @@ internal object WidgetLabels {
    if (atlas.range!=4f || atlas.edge!=.5f || atlas.pixelsPerEm!=48f) return false
    val content=styled(sequence,alpha,face) ?: return false
    val string=content.text;val colors=content.colors
-   val width=atlas.layout(string,size)
+   val fallback=if (0xd7.toChar() in string && !atlas.supports(0xd7)) symbolAtlas() ?: return false else null
+   val width=atlas.layout(string,size,fallback,null)
    val height=atlas.lineHeight*size
    if (!width.isFinite() || !height.isFinite() || height<=0f) return false
    val x=labelLeft(width,left,right,center,Util.getMillis()/1000.0)
    val y=(top+bottom-height)*.5f
    val glyphs=ArrayList<Glyph>();var i=0
-   atlas.layout(string,size) { g,pen,baseline ->
+   atlas.layout(string,size,fallback) { g,pen,baseline ->
     val gx=x+pen;val gy=y+baseline
-    glyphs+=Glyph(gx+g.left*size,gy+g.top*size,gx+g.right*size,gy+g.bottom*size,g.u0,g.v0,g.u1,g.v1,colors[i++])
+    glyphs+=Glyph(gx+g.left*size,gy+g.top*size,gx+g.right*size,gy+g.bottom*size,g.u0,g.v0,g.u1,g.v1,colors[i++],if (atlas.supports(g.code)) face else MsdfFace.widgetSymbols)
    }
    if (i!=colors.size) return false
    if (glyphs.isEmpty()) return true
    val clip=parameters.withScissor(left,right,top,bottom).scissor()
-   val l=floor(glyphs.minOf { it.x }).toInt();val t=floor(glyphs.minOf { it.y }).toInt()
-   val r=ceil(glyphs.maxOf { it.r }).toInt();val b=ceil(glyphs.maxOf { it.b }).toInt()
    val pose=Matrix3x2f(posed)
-   val transformed=ScreenRectangle(l,t,r-l,b-t).transformMaxBounds(pose)
-   val bounds=if (clip==null) transformed else clip.intersection(transformed) ?: return true
    if (RenderSystem.getCompiledPipelineNullable(pipeline,RenderPassLayouts.COLOR_ONLY.subpass(0))==null) return false
-   val texture=MsdfBatch.nativeTexture(face,atlas)
-   graphics.guiRenderState.addGuiElement(Label(pose,clip,bounds,texture,glyphs))
+   val labels=glyphs.groupBy { it.face }.mapNotNull { (source,run) ->
+    val l=floor(run.minOf { it.x }).toInt();val t=floor(run.minOf { it.y }).toInt()
+    val r=ceil(run.maxOf { it.r }).toInt();val b=ceil(run.maxOf { it.b }).toInt()
+    val transformed=ScreenRectangle(l,t,r-l,b-t).transformMaxBounds(pose)
+    val bounds=if (clip==null) transformed else clip.intersection(transformed) ?: return@mapNotNull null
+    val texture=MsdfBatch.nativeTexture(source,if (source==face) atlas else fallback ?: return false)
+    Label(pose,clip,bounds,texture,run)
+   }
+   labels.forEach(graphics.guiRenderState::addGuiElement)
    true
   } catch (_:Exception) { false }
  }

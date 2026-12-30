@@ -9,9 +9,9 @@ import java.util.EnumMap
 enum class MsdfFace(internal val asset:String) {
  regular("sf-pro"),display("sf-pro-display-regular"),rounded("sf-pro-rounded-regular"),
  opticalDisplayRegular("sf-pro-optical-display-regular"),opticalDisplayLight("sf-pro-display-light"),
- opticalTextRegular("sf-pro-text-regular"),opticalTextMedium("sf-pro-text-medium"),opticalTextSemibold("sf-pro-text-semibold");
+ opticalTextRegular("sf-pro-text-regular"),opticalTextMedium("sf-pro-text-medium"),opticalTextSemibold("sf-pro-text-semibold"),widgetSymbols("widget-symbols");
 
- internal val optical:Boolean get()=ordinal>=opticalDisplayRegular.ordinal
+ internal val optical:Boolean get()=ordinal in opticalDisplayRegular.ordinal..opticalTextSemibold.ordinal
 }
 
 enum class MsdfWeight { light,regular,medium,semibold }

@@ -20,7 +20,9 @@ internal class MsdfAtlas private constructor(val width:Int,val height:Int,val ra
  internal fun hasInk(cp:Int)=glyph(cp).let { it.right>it.left && it.bottom>it.top }
  private fun kerning(previous:Int,next:Int)=if (previous>=0 && pairs.isNotEmpty()) pairs[key(previous,next)] ?: 0f else 0f
 
- fun layout(s:String,size:Float,emit:GlyphSink?=null):Float {
+ fun layout(s:String,size:Float,emit:GlyphSink?=null)=layout(s,size,null,emit)
+
+ fun layout(s:String,size:Float,fallback:MsdfAtlas?,emit:GlyphSink?):Float {
   if (s.isEmpty() || !size.isFinite() || size<=0f) return 0f
   var x=0f;var baseline=ascent;var width=0f;var previous=-1;var i=0
   while (i<s.length) {
@@ -37,7 +39,7 @@ internal class MsdfAtlas private constructor(val width:Int,val height:Int,val ra
     previous=-1
     continue
    }
-   val g=glyph(cp)
+   val g=if (supports(cp)) glyph(cp) else fallback?.glyphs?.get(cp) ?: replacement
    x+=kerning(previous,g.code)
    if (emit!=null && g.right>g.left && g.bottom>g.top) emit.put(g,x*size,baseline*size)
    x+=g.advance;previous=g.code
