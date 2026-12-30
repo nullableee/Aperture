@@ -55,7 +55,7 @@ internal object VanillaWidgets {
   if (!validBox(x,y,width,height) || width<20 || height<17 || !value.isFinite()) return null
   val start=x+4f;val end=x+width-4f
   val thumb=start+(value.coerceIn(0.0,1.0)*(width-8)).toInt()
-  return SliderLayout(start,end,thumb,y+height-4f,3f,y+height-7)
+  return SliderLayout(start,end,thumb,y+height-4f,3.5f,y+height-8)
  }
 
  @JvmStatic fun sprite(graphics:GuiGraphicsExtractor?,pipeline:GuiPipeline,sprite:Identifier,x:Int,y:Int,width:Int,height:Int,tint:Int):Boolean {
@@ -90,12 +90,18 @@ internal object VanillaWidgets {
 
  @JvmStatic fun element(original:Matrix3x2fc,scissor:ScreenRectangle?,x:Int,y:Int,width:Int,height:Int,kind:Kind,light:Boolean,active:Boolean,highlighted:Boolean,alpha:Int,layout:SliderLayout?):GuiElementRenderState? {
   val pose=Matrix3x2f(original)
-  val transformed=ScreenRectangle(x,y,width,height).transformMaxBounds(pose)
+  val rectangle=if (kind==Kind.slider) {
+   val slider=layout ?: return null
+   val top=floor(slider.trackY-slider.radius).toInt();val bottom=ceil(slider.trackY+slider.radius).toInt()
+   ScreenRectangle(x,top,width,bottom-top)
+  } else ScreenRectangle(x,y,width,height)
+  val transformed=rectangle.transformMaxBounds(pose)
   val bounds=if (scissor==null) transformed else scissor.intersection(transformed) ?: return null
-  return Element(pose,scissor,bounds,x,y,width,height,kind,palette(light,active,highlighted),active,highlighted,alpha,layout)
+  return Element(pose,scissor,bounds,x,y,width,height,kind,palette(light,active,highlighted),light,active,highlighted,alpha,layout)
  }
 
  @JvmStatic fun glassPanel(pose:Matrix3x2fc,bounds:ScreenRectangle,x:Int,y:Int,width:Int,height:Int,kind:Kind,light:Boolean,active:Boolean,highlighted:Boolean,alpha:Int,preference:GlassPreference):GlassPanel? {
+  if (kind==Kind.slider) return null
   val scale=pose.m00()
   if (!scale.isFinite() || scale<=0f || !pose.m11().isFinite() || !pose.m01().isFinite() || !pose.m10().isFinite() ||
    abs(pose.m11()-scale)>1e-5f || abs(pose.m01())>1e-5f || abs(pose.m10())>1e-5f ||
@@ -124,13 +130,27 @@ internal object VanillaWidgets {
  }
 
  private data class Element(val pose:Matrix3x2fc,val scissor:ScreenRectangle?,val rectangle:ScreenRectangle,val x:Int,val y:Int,val width:Int,val height:Int,
-  val kind:Kind,val palette:Palette,val active:Boolean,val highlighted:Boolean,val alpha:Int,val layout:SliderLayout?,val part:Part=Part.all):GuiElementRenderState {
+  val kind:Kind,val palette:Palette,val light:Boolean,val active:Boolean,val highlighted:Boolean,val alpha:Int,val layout:SliderLayout?,val part:Part=Part.all):GuiElementRenderState {
   override fun pipeline()=GuiPipeline.DEFAULT
   override fun textureSetup()=TextureSetup.noTexture()
   override fun scissorArea()=scissor
   override fun bounds()=rectangle
 
   override fun buildVertices(out:VertexConsumer) {
+   if (kind==Kind.slider) {
+    val (start,end,thumb,cy,r)=layout ?: return
+    val well=if (active) {
+     if (light) 0xff77818e.toInt() else 0xff535c69.toInt()
+    } else if (light) 0xff5d636d.toInt() else 0xff454b55.toInt()
+    rounded(out,start-1.2f,cy-1.2f,end+1.2f,cy+1.2f,1.2f,Palette(well,well,well),0f,alpha,pose)
+    if (thumb>start) {
+     val blue=if (active) 0xff0a84ff.toInt() else 0xff78889b.toInt()
+     rounded(out,start-1.2f,cy-1.2f,thumb+1.2f,cy+1.2f,1.2f,Palette(blue,blue,blue),0f,alpha,pose)
+    }
+    val knob=if (active) Palette(0xfffafcff.toInt(),0xffe1e9f2.toInt(),if (highlighted) 0xff4b9dff.toInt() else 0xff9caab9.toInt()) else Palette(0xffa8b0bf.toInt(),0xff8893a4.toInt(),0xff707b8c.toInt())
+    rounded(out,thumb-r,cy-r,thumb+r,cy+r,r,knob,if (active && highlighted) .65f else .4f,alpha,pose)
+    return
+   }
    val checked=kind==Kind.checked || kind==Kind.checkedHighlighted
    val paint=if (checked) Palette(0xff3687df.toInt(),0xff1465bb.toInt(),if (highlighted) 0xffc7e4ff.toInt() else 0xff75b6f6.toInt()) else palette
    val size=min(width,height).toFloat()
@@ -140,16 +160,6 @@ internal object VanillaWidgets {
     val cx=x+width*.5f;val cy=y+height*.5f
     line(out,cx-size*.22f,cy,cx-size*.05f,cy+size*.16f,size*.105f,opacity(0xffffffff.toInt(),alpha),pose)
     line(out,cx-size*.05f,cy+size*.16f,cx+size*.25f,cy-size*.18f,size*.105f,opacity(0xffffffff.toInt(),alpha),pose)
-   }
-   if (layout!=null) {
-    val (start,end,thumb,cy,r)=layout
-    rounded(out,start-1.25f,cy-1.25f,end+1.25f,cy+1.25f,1.25f,Palette(0xff252d3b.toInt(),0xff252d3b.toInt(),0xff8490a2.toInt()),.35f,alpha,pose)
-    if (thumb>start) {
-     val blue=if (active) 0xff4b9dff.toInt() else 0xff78889b.toInt()
-     rounded(out,start-1.25f,cy-1.25f,thumb+1.25f,cy+1.25f,1.25f,Palette(blue,blue,blue),0f,alpha,pose)
-    }
-    val knob=if (active) Palette(0xfff8fbff.toInt(),0xffc9d6e8.toInt(),if (highlighted) 0xff93ccff.toInt() else 0xff8c9cb3.toInt()) else Palette(0xffa8b0bf.toInt(),0xff8893a4.toInt(),0xff707b8c.toInt())
-    rounded(out,thumb-r,cy-r,thumb+r,cy+r,r,knob,.55f,alpha,pose)
    }
   }
  }

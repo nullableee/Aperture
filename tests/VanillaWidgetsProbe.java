@@ -79,6 +79,7 @@ class VanillaWidgetsProbe {
    expect(near(s.getThumb(),s.getStart()+(int)(Math.clamp(value,0.0,1.0)*(w-8))),"matches native handle center");
    expect(s.getThumb()-s.getRadius()>=x&&s.getThumb()+s.getRadius()<=x+w&&s.getTrackY()+s.getRadius()<=y+h,"thumb stays in original hitbox");
    expect(s.getLabelBottom()<=s.getTrackY()-s.getRadius(),"label lane above track");
+   expect(near(s.getRadius(),3.5f),"modest 7px knob");
   }
   var original=new Matrix3x2f().translate(10,20);
   var clip=new ScreenRectangle(16,26,25,15);
@@ -96,7 +97,11 @@ class VanillaWidgetsProbe {
     expect(out.points.stream().allMatch(p->p[0]>=10-.001f&&p[0]<=10+size+.001f&&p[1]>=20-.001f&&p[1]<=40+.001f),"geometry within original widget");
    }
   }
+  var sliderLayout=VanillaWidgets.sliderLayout(0,0,80,20,.5);
+  var slider=VanillaWidgets.element(new Matrix3x2f(),null,0,0,80,20,Kind.slider,true,true,false,255,sliderLayout);
+  expect(slider.bounds().height()<=8 && slider.bounds().top()>=sliderLayout.getLabelBottom(),"slider reserves only track/knob geometry below label");
   var on=mesh(new Matrix3x2f(),null,0,0,80,20,Kind.slider,true,true,false,255,.5);
+  expect(on.points.size()<=672 && on.points.stream().allMatch(p->p[1]>=sliderLayout.getLabelBottom()),"minimal slider mesh has no full widget plate");
   var off=mesh(new Matrix3x2f(),null,0,0,80,20,Kind.slider,true,false,true,255,.5);
   expect(on.points.size()==off.points.size()&&!on.colors.equals(off.colors),"disabled slider keeps geometry and changes palette");
   var check=mesh(new Matrix3x2f(),null,0,0,17,17,Kind.checked,false,true,false,255,0);
@@ -107,8 +112,9 @@ class VanillaWidgetsProbe {
   expect(glass.getClip().getLeft()==16 && glass.getClip().getBottom()==40,"glass bounds preserve native clipping");
   expect(near(glass.getDraw().getMaterial().getRefraction(),18)&&glass.getDraw().getMaterial().getFresnel()>=.8f&&near(glass.getDraw().getMaterial().getOpacity(),127f/255),"liquid uses stronger optics and widget alpha");
   expect(glass.getDraw().getMaterial().getClarity()>=.8f && (glass.getDraw().getMaterial().getTint()>>>24)<=0x84,"liquid buttons reveal the sharp backdrop with lighter tint");
-  var frosted=VanillaWidgets.glassPanel(new Matrix3x2f(),new ScreenRectangle(0,0,40,20),0,0,40,20,Kind.slider,false,true,true,255,GlassPreference.frosted);
-  expect(frosted!=null && frosted.getDraw().getMaterial().getRefraction()==0 && frosted.getDraw().getMaterial().getFresnel()==0,"frosted material has no optical shifts");
+  var frosted=VanillaWidgets.glassPanel(new Matrix3x2f(),new ScreenRectangle(0,0,40,20),0,0,40,20,Kind.button,false,true,true,255,GlassPreference.frosted);
+  expect(frosted!=null && frosted.getDraw().getMaterial().getRefraction()==0 && frosted.getDraw().getMaterial().getFresnel()==0 && frosted.getDraw().getMaterial().getClarity()<=.2f,"frosted buttons remain matte without optical shifts");
+  for(var material:GlassPreference.values()) expect(VanillaWidgets.glassPanel(new Matrix3x2f(),new ScreenRectangle(0,0,80,20),0,0,80,20,Kind.slider,false,true,false,255,material)==null,"slider does not capture an entire glass plate");
   expect(VanillaWidgets.glassPanel(new Matrix3x2f().rotate(.5f),new ScreenRectangle(0,0,40,20),0,0,40,20,Kind.button,true,true,false,255,GlassPreference.liquid)==null,"rotated control keeps native fallback");
   expect(VanillaWidgets.glassPanel(new Matrix3x2f().scale(2,1),new ScreenRectangle(0,0,40,20),0,0,40,20,Kind.button,true,true,false,255,GlassPreference.liquid)==null,"nonuniform transform keeps native fallback");
   expect(VanillaWidgets.glassPanel(new Matrix3x2f(),ScreenRectangle.empty(),0,0,40,20,Kind.button,true,true,false,255,GlassPreference.liquid)==null,"empty clipping keeps native fallback");
