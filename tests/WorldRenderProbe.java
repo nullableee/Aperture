@@ -112,7 +112,7 @@ class WorldRenderProbe {
   var back=Render3D.Companion.extract(CAMERA.add(0,0,6),c->{mesh.draw(c);return Unit.INSTANCE;});
   expect(back.getQuads().size()==220 && back.getQuads().stream().allMatch(q->q.getA().getZ()<0),"unchanged world geometry viewed from back");
  }
- static void spatialControls() {
+ static void spatialControls() throws Exception {
   var layout=SpatialControlsLayout.INSTANCE;
   var anchor=SpatialGlassAnchor.Companion.inFrontOf(CAMERA,0,0);
   for(float pitch:new float[]{-90,-45,0,45,90}) {
@@ -185,7 +185,7 @@ class WorldRenderProbe {
   var mesh=new SpatialGlassMesh(anchor,1,1);
   var controlFrame=Render3D.Companion.extract(CAMERA,c->{expect(layout.drawPanel(c,mesh,state,SpatialTile.appearance),"all controls admitted");return Unit.INSTANCE;});
   var plainFrame=Render3D.Companion.extract(CAMERA,c->{expect(layout.drawPanel(c,mesh,state,null),"all controls admitted without hover");return Unit.INSTANCE;});
-  expect(controlFrame.getLines().isEmpty() && controlFrame.getQuads().size()>150 && controlFrame.getQuads().size()<=1400,"bounded single gradient geometry material");
+  expect(controlFrame.getLines().isEmpty() && controlFrame.getQuads().size()>150 && controlFrame.getQuads().size()<=1400,"bounded partitioned gradient geometry");
   expect(controlFrame.getQuads().size()==plainFrame.getQuads().size() && !controlFrame.getQuads().equals(plainFrame.getQuads()),"hover changes color not hit geometry");
   expect(plainFrame.getQuads().size()<=1400,"coalesced static geometry budget");
   var repeated=Render3D.Companion.extract(CAMERA,c->{layout.drawPanel(c,mesh,state,null);return Unit.INSTANCE;});
@@ -201,12 +201,61 @@ class WorldRenderProbe {
   verifyTiling(automaticFrame,anchor,1);
   expect(lightFrame.getQuads().size()<=1400 && oblique.getQuads().size()<=1400,"bounded light and oblique geometry");
   verifyTiling(oblique,obliqueAnchor,1.3);
+  verifyOpaqueTiles(controlFrame,anchor,1);
+  verifyOpaqueTiles(lightFrame,anchor,1);
+  verifyOpaqueTiles(automaticFrame,anchor,1);
+  verifyOpaqueTiles(oblique,obliqueAnchor,1.3);
+  var disabledFrame=Render3D.Companion.extract(CAMERA,c->{layout.drawPanel(c,new SpatialGlassMesh(anchor,1,.2),unavailable,null);return Unit.INSTANCE;});
+  verifyOpaqueTiles(disabledFrame,anchor,1);
+  verifyOpaqueSubmission(controlFrame);
   System.out.println("Spatial composite: "+controlFrame.getQuads().size()+" dark, "+lightFrame.getQuads().size()+" light quads");
   var cap=Render3D.Companion.extract(CAMERA,c->{
    for(int i=0;i<Render3D.MAX_PRIMITIVES;i++) if(!c.line(A,B,C,1)) throw new AssertionError();
    expect(!layout.drawPanel(c,mesh,state,SpatialTile.appearance),"partial frame cannot publish target");return Unit.INSTANCE;
   });
   expect(cap.getQuads().isEmpty(),"cap bounds UI");
+ }
+ static boolean opaque(Quad3D q) {
+  return ((q.getColorA()&q.getColorB()&q.getColorC()&q.getColorD())>>>24)==255;
+ }
+ static void verifyOpaqueTiles(Frame3D frame,SpatialGlassAnchor anchor,double scale) {
+  double area=0;boolean glass=false;
+  for(var q:frame.getQuads()) {
+   if(!opaque(q)){glass=true;continue;}
+   var a=project(q.getA(),anchor);var b=project(q.getB(),anchor);
+   var c=project(q.getC(),anchor);var d=project(q.getD(),anchor);
+   area+=(cross(a,b,c)+cross(a,c,d))*.5;
+  }
+  double intended=3*(.49*.64-(4-Math.PI)*.105*.105)*scale*scale;
+  expect(glass && Math.abs(area-intended)<.001*scale*scale,"whole button silhouettes opaque, including icons and borders, glass remains transparent");
+ }
+ static void verifyOpaqueSubmission(Frame3D frame) throws Exception {
+  var pipelineField=net.minecraft.client.renderer.rendertype.RenderType.class.getDeclaredField("nonOitPipeline");
+  pipelineField.setAccessible(true);
+  for(boolean improved:new boolean[]{false,true}) {
+   var storage=new SubmitNodeStorage();storage.setUseImprovedTransparency(improved);
+   WorldRenderer.INSTANCE.submit(frame,new PoseStack(),storage);
+   var nodes=new ArrayList<CustomFeatureRenderer.Submit>();
+   storage.drainPhases(p->p.sortInto((node,flush)->nodes.add((CustomFeatureRenderer.Submit)node)));
+   expect(nodes.size()==2,"opaque and translucent batches separated");
+   int solidCount=0,glassCount=0;
+   for(var node:nodes) {
+    var type=node.renderType();var sink=new Sink();
+    node.customGeometryRenderer().render(node.pose(),sink);
+    var pipeline=(com.mojang.blaze3d.pipeline.RenderPipeline)pipelineField.get(type);
+    var depth=pipeline.getDepthStencilState();
+    expect(depth.depthTest()==com.mojang.renderpearl.api.pipeline.CompareOp.GREATER_THAN_OR_EQUAL,"both materials respect world depth");
+    if(type==RenderTypes.debugQuads()){
+     expect(type.hasBlending() && !depth.writeDepth(),"glass blends without writing depth");
+     glassCount+=sink.colors.size()/4;
+    }else{
+     expect(!type.hasBlending() && !type.sortOnUpload() && depth.writeDepth(),"opaque controls write depth before translucent entities");
+     expect(sink.colors.stream().allMatch(v->(v>>>24)==255),"opaque batch contains no translucent pixels");
+     solidCount+=sink.colors.size()/4;
+    }
+   }
+   expect(solidCount==frame.getQuads().stream().filter(WorldRenderProbe::opaque).count() && glassCount+solidCount==frame.getQuads().size(),"every face routed exactly once");
+  }
  }
  static double[] project(Vertex3D vertex,SpatialGlassAnchor anchor) {
   Vec3 ct=vec(vertex).subtract(anchor.getCenter().subtract(CAMERA));

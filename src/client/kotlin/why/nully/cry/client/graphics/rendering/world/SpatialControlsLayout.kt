@@ -106,19 +106,18 @@ internal object SpatialControlsLayout {
     val tile=q.paint.tile ?: return glass
     val style=palettes.getValue(tile)
     val body=mix(style.bottom,style.top,((p.y+HALF_H)/(2*HALF_H)).coerceIn(0.0,1.0))
-    val under=PlanarMesh.over(body,glass)
     return when(q.paint.part) {
      Part.glass -> glass
-     Part.body -> under
+     Part.body -> body
      Part.edge -> {
       val dx=abs(p.x-tile.x)-HALF_W+CORNER
       val dy=abs(p.y)-HALF_H+CORNER
       val distance=sqrt(max(dx,0.0).pow(2)+max(dy,0.0).pow(2))+min(max(dx,dy),0.0)-CORNER
-      PlanarMesh.over(mix(style.edge,body,(-distance/.008).coerceIn(0.0,1.0)),glass)
+      mix(PlanarMesh.over(style.edge,body),body,(-distance/.008).coerceIn(0.0,1.0))
      }
-     Part.ink -> PlanarMesh.over(style.ink,under)
-     Part.accent -> PlanarMesh.over(style.accent,PlanarMesh.over(style.ink,under))
-     Part.status -> PlanarMesh.over(style.status,under)
+     Part.ink -> PlanarMesh.over(style.ink,body)
+     Part.accent -> PlanarMesh.over(style.accent,PlanarMesh.over(style.ink,body))
+     Part.status -> PlanarMesh.over(style.status,body)
     }
    }
    fun corner(p:PlanePoint)=SpatialGlassMesh.Corner(mesh.corePosition(p),color(p))
@@ -130,16 +129,16 @@ internal object SpatialControlsLayout {
  private fun palette(state:SpatialControlState,tile:SpatialTile,hot:Boolean):Palette {
   val active=state.active(tile);val enabled=state.available(tile)
   val top=when {
-   !enabled -> 0x883d4148.toInt()
-   active -> if (hot) 0xf0f0f3f6.toInt() else 0xdcd6dde5.toInt()
-   hot -> 0xe15d6771.toInt()
-   else -> 0xbd414850.toInt()
+   !enabled -> 0xff3d4148.toInt()
+   active -> if (hot) 0xfff0f3f6.toInt() else 0xffd6dde5.toInt()
+   hot -> 0xff5d6771.toInt()
+   else -> 0xff414850.toInt()
   }
   val bottom=when {
-   !enabled -> 0x88303439.toInt()
-   active -> if (hot) 0xe3c6d1dc.toInt() else 0xbfa6b0bd.toInt()
-   hot -> 0xc8444d56.toInt()
-   else -> 0xab31373e.toInt()
+   !enabled -> 0xff303439.toInt()
+   active -> if (hot) 0xffc6d1dc.toInt() else 0xffa6b0bd.toInt()
+   hot -> 0xff444d56.toInt()
+   else -> 0xff31373e.toInt()
   }
   val edge=if(hot) 0xf4f5f9fc.toInt() else if(active) 0xaaf2f4f6.toInt() else 0x668d969f
   val ink=if(!enabled) 0xff9298a0.toInt() else if(active) 0xff1a2430.toInt() else 0xfff0f2f4.toInt()
