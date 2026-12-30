@@ -161,5 +161,11 @@
  "aperture.setup.continue": "Продолжить",
  "aperture.setup.error": "Не удалось сохранить выбор. Попробуйте ещё раз.",
  "aperture.setup.selected": "Выбрано",
- "aperture.setup.preview": "Поиск Spotlight"
+ "aperture.setup.preview": "Поиск Spotlight",
+ "key.aperture.spatial_glass": "Spatial Glass",
+ "aperture.gui.spatial_glass.description": "Полупрозрачная стеклянная панель в мире. Выключи и включи снова, чтобы переместить.",
+ "aperture.setting.spatial_glass.scale": "Размер",
+ "aperture.setting.spatial_glass.scale.description": "Масштаб панели в мире",
+ "aperture.setting.spatial_glass.opacity": "Непрозрачность",
+ "aperture.setting.spatial_glass.opacity.description": "Непрозрачность стеклянной панели"
 }

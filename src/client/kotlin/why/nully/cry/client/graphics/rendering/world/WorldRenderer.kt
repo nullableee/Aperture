@@ -30,7 +30,7 @@ internal object WorldRenderer {
    extra.setData(key,null)
    if (state.cameraRenderState.initialized) {
     val frame=Render3D.extract(state.cameraRenderState.pos) { canvas ->
-     bus.post(EventRender3D(canvas,ctx.level(),state.worldPartialTicks))
+     bus.post(EventRender3D(canvas,ctx.level(),state.worldPartialTicks,state.cameraRenderState.yRot,state.cameraRenderState.xRot))
      probeOrigin?.let { probe(canvas,it) }
     }
     if (frame!=null) extra.setData(key,frame)
@@ -47,8 +47,8 @@ internal object WorldRenderer {
  internal fun submit(frame:Frame3D,stack:PoseStack,collector:SubmitNodeCollector) {
   if (frame.quads.isNotEmpty()) collector.submitCustomGeometry(stack,RenderTypes.debugQuads()) { pose,out ->
    for (q in frame.quads) {
-    out.vertex(pose,q.a,q.color);out.vertex(pose,q.b,q.color)
-    out.vertex(pose,q.c,q.color);out.vertex(pose,q.d,q.color)
+    out.vertex(pose,q.a,q.colorA);out.vertex(pose,q.b,q.colorB)
+    out.vertex(pose,q.c,q.colorC);out.vertex(pose,q.d,q.colorD)
    }
   }
   if (frame.lines.isNotEmpty()) collector.submitCustomGeometry(stack,RenderTypes.linesTranslucentNoDepthWrite()) { pose,out ->

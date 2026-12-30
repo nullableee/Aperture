@@ -11,6 +11,9 @@ import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.world.phys.Vec3;
 import why.nully.cry.client.graphics.rendering.*;
 import why.nully.cry.client.graphics.rendering.world.WorldRenderer;
+import why.nully.cry.client.graphics.rendering.world.SpatialGlassSession;
+import why.nully.cry.client.graphics.rendering.world.SpatialGlassAnchor;
+import why.nully.cry.client.core.functions.visual.SpatialGlass;
 
 class WorldRenderProbe {
  static int checks;
@@ -35,6 +38,71 @@ class WorldRenderProbe {
  static boolean xyz(float[] v,float x,float y,float z) {
   return Math.abs(v[0]-x)<.00001f && Math.abs(v[1]-y)<.00001f && Math.abs(v[2]-z)<.00001f;
  }
+ static Vec3 vec(Vertex3D p) { return new Vec3(p.getX(),p.getY(),p.getZ()); }
+ static boolean near(double a,double b){return Math.abs(a-b)<.00001;}
+ static void spatialGlass() throws Exception {
+  var module=SpatialGlass.class.getConstructor().newInstance();
+  expect(!module.getEnabled() && module.getDefaultKey()==com.mojang.blaze3d.platform.InputConstants.KEY_F10 && module.getId().equals("spatial_glass"),"discoverable off by default, F10");
+  expect(module.getSettings().size()==2,"size and opacity settings");
+  for(float pitch:new float[]{-90,-45,0,45,90}) {
+   for(float yaw:new float[]{0,90,-178}) {
+    var a=SpatialGlassAnchor.Companion.inFrontOf(CAMERA,yaw,pitch);
+    expect(near(a.getCenter().distanceTo(CAMERA),2.8),"placement distance");
+    var right=a.getRight();var up=a.getUp();var n=a.getNormal();
+    expect(near(right.length(),1)&&near(up.length(),1)&&near(n.length(),1)
+        && near(right.dot(up),0)&&near(right.cross(up).dot(n),1),"orthonormal screen-aligned basis, including vertical pitch");
+   }
+  }
+  var level=new String("test-level");
+  var other=new String("test-level");
+  var placement=new SpatialGlassSession<>(level);
+  var mesh=placement.mesh(level,CAMERA,0,0,1,1);
+  expect(mesh!=null && placement.mesh(level,CAMERA.add(1,0,0),90,45,1,1)==mesh,"mesh anchored rather than following camera");
+  expect(placement.mesh(other,CAMERA,0,0,1,1)==null && !placement.matches(null),"no stale anchor in different world");
+  expect(placement.mesh(level,CAMERA.add(100,0,0),0,0,1,1)==null,"distant panel skipped");
+  var changed=placement.mesh(level,CAMERA.add(1,0,0),90,45,1.3f,.6f);
+  expect(changed!=mesh && changed.getAnchor().equals(mesh.getAnchor()),"settings rebuild same placement");
+  expect(changed==placement.mesh(level,CAMERA,0,0,1.3f,.6f),"reuse unchanged geometry");
+  var newSession=new SpatialGlassSession<>(level);
+  expect(!newSession.mesh(level,CAMERA.add(1,0,0),90,45,1,1).getAnchor().equals(mesh.getAnchor()),"re-enable resets placement");
+  var frame=Render3D.Companion.extract(CAMERA,c->{mesh.draw(c);return Unit.INSTANCE;});
+  expect(frame.getLines().isEmpty() && frame.getQuads().size()==220,"one rounded gradient mesh: 4 bands + core");
+  var normal=mesh.getAnchor().getNormal();
+  double area=0;
+  boolean valid=true;int maxAlpha=0,minAlpha=255;
+  var uniqueColors=new java.util.HashSet<Integer>();
+  var expectedColors=new ArrayList<Integer>();
+  for(var q:frame.getQuads()) {
+   Vec3 a=vec(q.getA()),b=vec(q.getB()),cc=vec(q.getC()),d=vec(q.getD());
+   double s0=b.subtract(a).cross(cc.subtract(a)).dot(normal);
+   double s1=cc.subtract(a).cross(d.subtract(a)).dot(normal);
+   valid &= Double.isFinite(s0) && Double.isFinite(s1) && s0>0 && s1>=-1e-7;
+   area+=(s0+s1)*.5;
+   for(int color:new int[]{q.getColorA(),q.getColorB(),q.getColorC(),q.getColorD()}) {
+    minAlpha=Math.min(minAlpha,color>>>24);maxAlpha=Math.max(maxAlpha,color>>>24);
+    uniqueColors.add(color);expectedColors.add(color);
+   }
+  }
+  expect(valid,"non-inverted and finite faces");
+  double roundedRectangle=1.88*1.14-(4-Math.PI)*.205*.205;
+  expect(Math.abs(area-roundedRectangle)<.001,"closed rounded silhouette with no overlapping front faces");
+  expect(minAlpha==0 && maxAlpha<255 && maxAlpha>150 && uniqueColors.size()>16,"soft transparent perimeter and gradient");
+  var translucent=Render3D.Companion.extract(CAMERA,c->{changed.draw(c);return Unit.INSTANCE;});
+  expect(translucent.getQuads().stream().allMatch(q->(q.getColorA()>>>24)<=maxGlassAlpha() && (q.getColorB()>>>24)<=maxGlassAlpha()),"opacity setting scaled");
+  for(boolean improved:new boolean[]{false,true}){
+   var storage=new SubmitNodeStorage();storage.setUseImprovedTransparency(improved);
+   WorldRenderer.INSTANCE.submit(frame,new PoseStack(),storage);
+   var nodes=new ArrayList<CustomFeatureRenderer.Submit>();
+   storage.drainPhases(p->p.sortInto((node,flush)->nodes.add((CustomFeatureRenderer.Submit)node)));
+   expect(nodes.size()==1 && nodes.getFirst().renderType()==RenderTypes.debugQuads(),"single native depth-tested gradient batch");
+   var node=nodes.getFirst();Sink sink=new Sink();
+   node.customGeometryRenderer().render(node.pose(),sink);
+   expect(sink.points.size()==880 && sink.colors.equals(expectedColors) && sink.normals.isEmpty(),"all per-corner colors and positions reach consumer");
+  }
+  var back=Render3D.Companion.extract(CAMERA.add(0,0,6),c->{mesh.draw(c);return Unit.INSTANCE;});
+  expect(back.getQuads().size()==220 && back.getQuads().stream().allMatch(q->q.getA().getZ()<0),"unchanged world geometry viewed from back");
+ }
+ static int maxGlassAlpha(){return 153;}
  static void closed(Render3D c){
   try { c.line(A,B,C,1);throw new AssertionError("canvas accepted after close"); }
   catch(IllegalStateException expected){ checks++; }
@@ -89,6 +157,7 @@ class WorldRenderProbe {
     }
    }
   }
+  spatialGlass();
   System.out.println("PASS: "+checks+" world-render checks (no visual GPU assertion)");
  }
 }

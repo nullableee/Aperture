@@ -6,7 +6,7 @@ import kotlin.math.sqrt
 
 internal data class Vertex3D(val x:Float,val y:Float,val z:Float)
 internal data class Line3D(val a:Vertex3D,val b:Vertex3D,val direction:Vertex3D,val color:Int,val width:Float)
-internal data class Quad3D(val a:Vertex3D,val b:Vertex3D,val c:Vertex3D,val d:Vertex3D,val color:Int)
+internal data class Quad3D(val a:Vertex3D,val b:Vertex3D,val c:Vertex3D,val d:Vertex3D,val colorA:Int,val colorB:Int,val colorC:Int,val colorD:Int)
 internal class Frame3D(val lines:List<Line3D>,val quads:List<Quad3D>)
 
 /** One extraction callback only. Positions are absolute world coordinates; colors are ARGB. */
@@ -46,13 +46,17 @@ class Render3D private constructor(val camera:Vec3) {
  }
 
  /** Four coplanar corners in perimeter order; straight-alpha ARGB, depth-tested against the world. */
- fun quad(p0:Vec3,p1:Vec3,p2:Vec3,p3:Vec3,color:Int):Boolean {
-  if (!active(color)) return false
+ fun quad(p0:Vec3,p1:Vec3,p2:Vec3,p3:Vec3,color:Int):Boolean=
+  gradientQuad(p0,p1,p2,p3,color,color,color,color)
+
+ /** A planar quad with per-vertex straight-alpha colors. Repeat the last corner for a triangle. */
+ fun gradientQuad(p0:Vec3,p1:Vec3,p2:Vec3,p3:Vec3,c0:Int,c1:Int,c2:Int,c3:Int):Boolean {
+  if (!active(c0 or c1 or c2 or c3)) return false
   val a=relative(p0) ?: return false
   val b=relative(p1) ?: return false
   val c=relative(p2) ?: return false
   val d=relative(p3) ?: return false
-  (quads ?: ArrayList<Quad3D>().also { quads=it }).add(Quad3D(a,b,c,d,color))
+  (quads ?: ArrayList<Quad3D>().also { quads=it }).add(Quad3D(a,b,c,d,c0,c1,c2,c3))
   count++
   return true
  }
