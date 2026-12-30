@@ -138,4 +138,11 @@ val checkVanillaWidgets=tasks.register<JavaExec>("checkVanillaWidgets") {
  mainClass.set("why.nully.cry.client.graphics.rendering.widgets.VanillaWidgetsProbe")
  workingDir=layout.buildDirectory.get().asFile
 }
-tasks.named("check") { dependsOn(checkWorldRender,checkModuleToggle,checkAppearanceMigration,checkSystemAppearance,checkGlassTheme,checkVanillaWidgets) }
+val checkWidgetLabels=tasks.register<JavaExec>("checkWidgetLabels") {
+ group="verification"
+ dependsOn("clientClasses")
+ classpath=sourceSets["client"].runtimeClasspath
+ mainClass.set(layout.projectDirectory.file("tests/WidgetLabelProbe.java").asFile.absolutePath)
+ workingDir=layout.buildDirectory.get().asFile
+}
+tasks.named("check") { dependsOn(checkWorldRender,checkModuleToggle,checkAppearanceMigration,checkSystemAppearance,checkGlassTheme,checkVanillaWidgets,checkWidgetLabels) }

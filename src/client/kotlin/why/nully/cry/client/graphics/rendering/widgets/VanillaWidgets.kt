@@ -59,12 +59,14 @@ internal object VanillaWidgets {
   if (checkbox && (width<9 || height<9)) return false
   if (graphics==null) return false
   add(graphics,x,y,width,height,kind,kind!=Kind.disabled,kind==Kind.highlighted || kind==Kind.checkboxHighlighted || kind==Kind.checkedHighlighted,tint ushr 24,null)
+  if (!checkbox) WidgetLabels.mark(graphics,x,y,width,height)
   return true
  }
 
  @JvmStatic fun slider(graphics:GuiGraphicsExtractor,x:Int,y:Int,width:Int,height:Int,value:Double,active:Boolean,highlighted:Boolean,alpha:Float):Boolean {
   val layout=sliderLayout(x,y,width,height,value) ?: return false
   add(graphics,x,y,width,height,Kind.slider,active,active && highlighted,Math.round(alpha.coerceIn(0f,1f)*255f),layout)
+  WidgetLabels.mark(graphics,x,y,width,height)
   return true
  }
 

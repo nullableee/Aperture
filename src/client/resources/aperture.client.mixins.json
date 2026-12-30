@@ -9,7 +9,9 @@
   "GameRendererMixin",
   "ScreenshotMixin",
   "GuiGraphicsExtractorMixin",
-  "AbstractSliderButtonMixin"
+  "AbstractSliderButtonMixin",
+  "WidgetTextMixin",
+  "WidgetScopeMixin"
  ],
  "injectors": {
   "defaultRequire": 1

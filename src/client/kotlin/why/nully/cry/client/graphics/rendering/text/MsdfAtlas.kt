@@ -16,6 +16,8 @@ internal class MsdfAtlas private constructor(val width:Int,val height:Int,val ra
  private val space=glyphs.getValue(32)
 
  private fun glyph(cp:Int)=glyphs[cp] ?: if (cp==0xa0 || cp==0x202f) space else replacement
+ internal fun supports(cp:Int)=cp in glyphs || cp==0xa0 || cp==0x202f
+ internal fun hasInk(cp:Int)=glyph(cp).let { it.right>it.left && it.bottom>it.top }
  private fun kerning(previous:Int,next:Int)=if (previous>=0 && pairs.isNotEmpty()) pairs[key(previous,next)] ?: 0f else 0f
 
  fun layout(s:String,size:Float,emit:GlyphSink?=null):Float {

@@ -17,6 +17,7 @@ import com.mojang.renderpearl.api.textures.FilterMode
 import com.mojang.renderpearl.api.textures.GpuTexture
 import com.mojang.renderpearl.api.textures.GpuTextureView
 import net.minecraft.resources.Identifier
+import net.minecraft.client.gui.render.TextureSetup
 import why.nully.cry.client.graphics.composition.ClipRect
 import why.nully.cry.client.graphics.rendering.shaders.ShaderHotReload
 import java.nio.ByteOrder
@@ -57,6 +58,11 @@ internal object MsdfBatch {
   pages[face]=next
   if (current!=null) retire(current)
   return next
+ }
+
+ internal fun nativeTexture(face:MsdfFace,atlas:MsdfAtlas):TextureSetup {
+  RenderSystem.assertOnRenderThread()
+  return TextureSetup.singleTexture(page(face,atlas).view,RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR))
  }
 
  fun draw(target:RenderTarget,w:Float,h:Float,face:MsdfFace,runs:List<TextRun>,clip:ClipRect?) {
