@@ -11,12 +11,18 @@ import org.joml.Matrix3x2f
 import org.joml.Matrix3x2fc
 import why.nully.cry.client.core.config.Appearance
 import why.nully.cry.client.core.config.AppearanceStore
+import why.nully.cry.client.core.config.GlassPreference
+import why.nully.cry.client.graphics.composition.ClipRect
+import why.nully.cry.client.graphics.materials.GlassDraw
+import why.nully.cry.client.graphics.materials.GlassMaterial
+import why.nully.cry.client.graphics.materials.GlassPanel
 import kotlin.math.*
 
 internal object VanillaWidgets {
  enum class Kind { button, highlighted, disabled, checkbox, checkboxHighlighted, checked, checkedHighlighted, slider }
  data class Palette(val top:Int,val bottom:Int,val rim:Int)
  data class SliderLayout(val start:Float,val end:Float,val thumb:Float,val trackY:Float,val radius:Float,val labelBottom:Int)
+ private enum class Part { all, body, accent }
  private data class Point(val x:Float,val y:Float)
  private val directions=Array(24) {
   val a=-(1+it/6+(it%6)/5.0)*PI*.5
@@ -72,8 +78,14 @@ internal object VanillaWidgets {
 
  private fun add(graphics:GuiGraphicsExtractor,x:Int,y:Int,width:Int,height:Int,kind:Kind,active:Boolean,highlighted:Boolean,alpha:Int,layout:SliderLayout?) {
   if (alpha==0) return
-  val element=element(graphics.pose(),graphics.scissorStack.peek(),x,y,width,height,kind,AppearanceStore.current==Appearance.light,active,highlighted,alpha,layout)
-  if (element!=null) graphics.guiRenderState.addGuiElement(element)
+  val light=AppearanceStore.current==Appearance.light
+  val element=element(graphics.pose(),graphics.scissorStack.peek(),x,y,width,height,kind,light,active,highlighted,alpha,layout) as? Element ?: return
+  val panel=glassPanel(element.pose,element.rectangle,x,y,width,height,kind,light,active,highlighted,alpha,AppearanceStore.glassPreference)
+  if (panel==null) graphics.guiRenderState.addGuiElement(element)
+  else {
+   graphics.guiRenderState.addGuiElement(Marker(panel,element.copy(part=Part.body)))
+   graphics.guiRenderState.addGuiElement(element.copy(part=Part.accent))
+  }
  }
 
  @JvmStatic fun element(original:Matrix3x2fc,scissor:ScreenRectangle?,x:Int,y:Int,width:Int,height:Int,kind:Kind,light:Boolean,active:Boolean,highlighted:Boolean,alpha:Int,layout:SliderLayout?):GuiElementRenderState? {
@@ -83,8 +95,36 @@ internal object VanillaWidgets {
   return Element(pose,scissor,bounds,x,y,width,height,kind,palette(light,active,highlighted),active,highlighted,alpha,layout)
  }
 
- private class Element(val pose:Matrix3x2fc,val scissor:ScreenRectangle?,val rectangle:ScreenRectangle,val x:Int,val y:Int,val width:Int,val height:Int,
-  val kind:Kind,val palette:Palette,val active:Boolean,val highlighted:Boolean,val alpha:Int,val layout:SliderLayout?):GuiElementRenderState {
+ @JvmStatic fun glassPanel(pose:Matrix3x2fc,bounds:ScreenRectangle,x:Int,y:Int,width:Int,height:Int,kind:Kind,light:Boolean,active:Boolean,highlighted:Boolean,alpha:Int,preference:GlassPreference):GlassPanel? {
+  val scale=pose.m00()
+  if (!scale.isFinite() || scale<=0f || !pose.m11().isFinite() || !pose.m01().isFinite() || !pose.m10().isFinite() ||
+   abs(pose.m11()-scale)>1e-5f || abs(pose.m01())>1e-5f || abs(pose.m10())>1e-5f ||
+   !pose.m20().isFinite() || !pose.m21().isFinite() || !validBox(x,y,width,height) || alpha !in 1..255) return null
+  val left=(x+.3f)*scale+pose.m20();val top=(y+.3f)*scale+pose.m21()
+  val w=(width-.6f)*scale;val h=(height-.6f)*scale
+  if (!left.isFinite() || !top.isFinite() || !w.isFinite() || !h.isFinite() || w<=0f || h<=0f) return null
+  val clip=ClipRect(bounds.left().toFloat(),bounds.top().toFloat(),bounds.right().toFloat(),bounds.bottom().toFloat())
+  if (clip.empty) return null
+  val checked=kind==Kind.checked || kind==Kind.checkedHighlighted
+  val color=if (checked) 0xff1465bb.toInt() else palette(light,active,highlighted).bottom
+  val tint=(color and 0xffffff) or ((if (checked) 0xba else if (active) 0xaa else 0xc0) shl 24)
+  val liquid=GlassMaterial.regular.copy(tint=tint,saturation=.78f,luminance=.72f,opacity=alpha/255f,clarity=.23f,edge=.24f,
+   refraction=(7f*scale).coerceIn(0f,48f),dispersion=.09f,bevel=(7f*scale).coerceIn(0f,64f),fresnel=.72f,ambientMix=.12f,adaptiveContrast=.48f,gloss=.62f,shadow=0f,gyro=.3f)
+  val material=if (preference==GlassPreference.liquid) liquid else liquid.frosted()
+  return GlassPanel(GlassDraw(left,top,w,h,bodyRadius(kind,width,height)*scale,material,2f),clip)
+ }
+
+ private fun bodyRadius(kind:Kind,width:Int,height:Int):Float {
+  val checkbox=kind==Kind.checkbox || kind==Kind.checkboxHighlighted || kind==Kind.checked || kind==Kind.checkedHighlighted
+  return min(width,height)*(if (checkbox) .28f else if (width<=height*1.25f) .34f else .45f)
+ }
+
+ private class Marker(override val panel:GlassPanel,val fallback:Element):GuiElementRenderState by fallback,NativeGlassMarker {
+  override fun bounds()=fallback.bounds()
+ }
+
+ private data class Element(val pose:Matrix3x2fc,val scissor:ScreenRectangle?,val rectangle:ScreenRectangle,val x:Int,val y:Int,val width:Int,val height:Int,
+  val kind:Kind,val palette:Palette,val active:Boolean,val highlighted:Boolean,val alpha:Int,val layout:SliderLayout?,val part:Part=Part.all):GuiElementRenderState {
   override fun pipeline()=GuiPipeline.DEFAULT
   override fun textureSetup()=TextureSetup.noTexture()
   override fun scissorArea()=scissor
@@ -92,11 +132,10 @@ internal object VanillaWidgets {
 
   override fun buildVertices(out:VertexConsumer) {
    val checked=kind==Kind.checked || kind==Kind.checkedHighlighted
-   val checkbox=checked || kind==Kind.checkbox || kind==Kind.checkboxHighlighted
    val paint=if (checked) Palette(0xff3687df.toInt(),0xff1465bb.toInt(),if (highlighted) 0xffc7e4ff.toInt() else 0xff75b6f6.toInt()) else palette
    val size=min(width,height).toFloat()
-   val radius=size*(if (checkbox) .28f else if (width<=height*1.25f) .34f else .45f)
-   rounded(out,x+.3f,y+.3f,x+width-.3f,y+height-.3f,radius,paint,.7f,alpha,pose)
+   rounded(out,x+.3f,y+.3f,x+width-.3f,y+height-.3f,bodyRadius(kind,width,height),paint,.7f,alpha,pose,part!=Part.accent,part!=Part.body)
+   if (part==Part.body) return
    if (checked) {
     val cx=x+width*.5f;val cy=y+height*.5f
     line(out,cx-size*.22f,cy,cx-size*.05f,cy+size*.16f,size*.105f,opacity(0xffffffff.toInt(),alpha),pose)
@@ -126,7 +165,7 @@ internal object VanillaWidgets {
   }
  }
 
- private fun rounded(out:VertexConsumer,x0:Float,y0:Float,x1:Float,y1:Float,radius:Float,paint:Palette,stroke:Float,alpha:Int,pose:Matrix3x2fc) {
+ private fun rounded(out:VertexConsumer,x0:Float,y0:Float,x1:Float,y1:Float,radius:Float,paint:Palette,stroke:Float,alpha:Int,pose:Matrix3x2fc,body:Boolean=true,edge:Boolean=true) {
   val extent=min(x1-x0,y1-y0)*.5f
   val r=radius.coerceIn(0f,extent)
   val aa=min(.65f,extent*.22f);val border=min(stroke,extent*.22f);val inset=aa+border
@@ -139,10 +178,14 @@ internal object VanillaWidgets {
    val j=(i+1)%outer.size
    val edgeI=if (border>0f) rim else gradient(paint,middle[i].y,y0,y1,alpha)
    val edgeJ=if (border>0f) rim else gradient(paint,middle[j].y,y0,y1,alpha)
-   quad(out,outer[i],outer[j],middle[j],middle[i],transparent,transparent,edgeJ,edgeI,pose)
-   if (border>0f) quad(out,middle[i],middle[j],inner[j],inner[i],rim,rim,rim,rim,pose)
-   val a=gradient(paint,inner[i].y,y0,y1,alpha);val b=gradient(paint,inner[j].y,y0,y1,alpha)
-   quad(out,inner[i],inner[j],center,center,a,b,c,c,pose)
+   if (edge) {
+    quad(out,outer[i],outer[j],middle[j],middle[i],transparent,transparent,edgeJ,edgeI,pose)
+    if (border>0f) quad(out,middle[i],middle[j],inner[j],inner[i],rim,rim,rim,rim,pose)
+   }
+   if (body) {
+    val a=gradient(paint,inner[i].y,y0,y1,alpha);val b=gradient(paint,inner[j].y,y0,y1,alpha)
+    quad(out,inner[i],inner[j],center,center,a,b,c,c,pose)
+   }
   }
  }
 

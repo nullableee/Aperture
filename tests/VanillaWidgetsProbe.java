@@ -9,6 +9,7 @@ import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix3x2f;
+import why.nully.cry.client.core.config.GlassPreference;
 import why.nully.cry.client.graphics.rendering.widgets.VanillaWidgets.Kind;
 
 class VanillaWidgetsProbe {
@@ -101,6 +102,28 @@ class VanillaWidgetsProbe {
   var check=mesh(new Matrix3x2f(),null,0,0,17,17,Kind.checked,false,true,false,255,0);
   var box=mesh(new Matrix3x2f(),null,0,0,17,17,Kind.checkbox,false,true,false,255,0);
   expect(check.points.size()==box.points.size()+8,"checked adds a two-stroke glyph instead of changing layout");
+  var glass=VanillaWidgets.glassPanel(new Matrix3x2f().translate(10,20).scale(2),new ScreenRectangle(16,26,25,14),0,0,40,20,Kind.button,true,true,false,127,GlassPreference.liquid);
+  expect(glass!=null && near(glass.getDraw().getX(),10.6f) && near(glass.getDraw().getY(),20.6f) && near(glass.getDraw().getWidth(),78.8f),"refraction panel follows native widget transform");
+  expect(glass.getClip().getLeft()==16 && glass.getClip().getBottom()==40,"glass bounds preserve native clipping");
+  expect(glass.getDraw().getMaterial().getRefraction()>0&&glass.getDraw().getMaterial().getFresnel()>0&&near(glass.getDraw().getMaterial().getOpacity(),127f/255),"liquid uses real optical material and widget alpha");
+  var frosted=VanillaWidgets.glassPanel(new Matrix3x2f(),new ScreenRectangle(0,0,40,20),0,0,40,20,Kind.slider,false,true,true,255,GlassPreference.frosted);
+  expect(frosted!=null && frosted.getDraw().getMaterial().getRefraction()==0 && frosted.getDraw().getMaterial().getFresnel()==0,"frosted material has no optical shifts");
+  expect(VanillaWidgets.glassPanel(new Matrix3x2f().rotate(.5f),new ScreenRectangle(0,0,40,20),0,0,40,20,Kind.button,true,true,false,255,GlassPreference.liquid)==null,"rotated control keeps native fallback");
+  expect(VanillaWidgets.glassPanel(new Matrix3x2f().scale(2,1),new ScreenRectangle(0,0,40,20),0,0,40,20,Kind.button,true,true,false,255,GlassPreference.liquid)==null,"nonuniform transform keeps native fallback");
+  expect(VanillaWidgets.glassPanel(new Matrix3x2f(),ScreenRectangle.empty(),0,0,40,20,Kind.button,true,true,false,255,GlassPreference.liquid)==null,"empty clipping keeps native fallback");
+  var a=new ScreenRectangle(0,0,40,20);var b=new ScreenRectangle(45,0,40,20);
+  var markers=List.of(new NativeGuiBridge.Marker(1,1,a),new NativeGuiBridge.Marker(3,1,b),
+   new NativeGuiBridge.Marker(5,2,a),new NativeGuiBridge.Marker(7,2,a),new NativeGuiBridge.Marker(9,3,b),new NativeGuiBridge.Marker(12,4,a));
+  var plan=NativeGuiBridge.plan(markers,2);
+  expect(plan.size()==4 && plan.get(0).getCaptured() && !plan.get(1).getCaptured() && plan.get(2).getCaptured() && !plan.get(3).getCaptured(),"capture once per disjoint layer, overlapping and capped fallback");
+  var order=new ArrayList<String>();
+  NativeGuiBridge.execute(0,14,plan,(f,l)->order.add(f+":"+l),layer->{order.add("glass"+layer.getMarkers().getFirst().getIndex());return true;});
+  expect(order.equals(List.of("0:1","glass1","2:3","4:9","glass9","10:14")),"native draw order and marker suppression only for captured layers");
+  order.clear();
+  NativeGuiBridge.execute(0,14,plan,(f,l)->order.add(f+":"+l),layer->{order.add("failed");return false;});
+  expect(order.equals(List.of("0:1","failed","1:14")),"failed capture keeps all subsequent native fallback draws");
+  expect(NativeGuiBridge.plan(List.of(new NativeGuiBridge.Marker(0,2,a),new NativeGuiBridge.Marker(1,1,b)),4).stream().noneMatch(NativeGuiBridge.Layer::getCaptured),"nonmonotonic layer marker ordering fails closed");
+  expect(NativeGuiBridge.plan(markers,0).stream().noneMatch(NativeGuiBridge.Layer::getCaptured),"zero capture budget uses native fallback");
   System.out.println("PASS: "+checks+" vanilla widget checks (mesh, palette, clipping and layout; no GPU assertion)");
  }
 }

@@ -1,0 +1,107 @@
+package why.nully.cry.client.graphics.rendering.widgets
+
+import com.mojang.blaze3d.pipeline.RenderTarget
+import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.navigation.ScreenRectangle
+import why.nully.cry.client.Aperture
+import why.nully.cry.client.graphics.materials.GlassPanel
+import why.nully.cry.client.graphics.materials.GlassRenderer
+import org.slf4j.LoggerFactory
+
+internal interface NativeGlassMarker {
+ val panel:GlassPanel
+ fun bounds():ScreenRectangle
+}
+
+internal class NativeGuiBridge {
+ fun interface DrawRange { fun draw(first:Int,last:Int) }
+ fun interface PaintLayer { fun paint(layer:Layer):Boolean }
+ data class Marker(val index:Int,val layer:Int,val bounds:ScreenRectangle)
+ data class Layer(val markers:List<Marker>,val captured:Boolean)
+ private data class Entry(val marker:Marker,val panel:GlassPanel)
+ private var layer=0
+ private var captures=0
+ private var failed=false
+ private var retryAfter=0L
+ private val entries=ArrayList<Entry>()
+
+ fun reset() {
+  if (collector.get()===this) collector.remove()
+  entries.clear();layer=0;captures=0;failed=false
+ }
+
+ fun beginCollection() { collector.set(this) }
+ fun endCollection() { if (collector.get()===this) collector.remove() }
+
+ fun accepts(element:Any)=collector.get()===this && layer>0 && entries.size<MAX_MARKERS && element is NativeGlassMarker
+
+ fun record(index:Int,element:NativeGlassMarker) {
+  entries+=Entry(Marker(index,layer,element.bounds()),element.panel)
+ }
+
+ fun drawRange(target:RenderTarget,first:Int,last:Int,draw:DrawRange) {
+  val minecraft=Minecraft.getInstance()
+  val window=minecraft.gameRenderer.gameRenderState().windowRenderState
+  if (failed || entries.isEmpty() || (retryAfter!=0L && System.nanoTime()-retryAfter<0L) || !minecraft.isGameLoadFinished() || !Aperture.instance.initialized ||
+   window.isMinimized || window.guiScale<=0 || window.width<=0 || window.height<=0 || target.width<=0 || target.height<=0 ||
+   target.width.toLong()*target.height>MAX_PIXELS || target.colorTextureView==null) {
+   draw.draw(first,last);return
+  }
+  val selected=entries.filter { it.marker.index in first until last }
+  if (selected.isEmpty()) { draw.draw(first,last);return }
+  val groups=plan(selected.map { it.marker },MAX_CAPTURES-captures)
+  val panels=selected.associate { it.marker.index to it.panel }
+  val width=window.width.toFloat()/window.guiScale;val height=window.height.toFloat()/window.guiScale
+  execute(first,last,groups,draw) { group ->
+   captures++
+   val painted=try {
+    GlassRenderer.beginFrame(target)
+    GlassRenderer.drawBatch(target,width,height,group.markers.map { panels.getValue(it.index) })
+   } catch (error:Exception) {
+    logger.warn("Native widget glass skipped: {}",error.message)
+    false
+   } finally { GlassRenderer.endFrame() }
+   if (!painted) { failed=true;retryAfter=System.nanoTime()+2_000_000_000L }
+   painted
+  }
+ }
+
+ companion object {
+  private const val MAX_CAPTURES=4
+  private const val MAX_MARKERS=128
+  private const val MAX_PIXELS=16_777_216L
+  private val collector=ThreadLocal<NativeGuiBridge>()
+  private val logger=LoggerFactory.getLogger("Aperture/NativeGuiBridge")
+
+  @JvmStatic fun nextLayer() { collector.get()?.let { it.layer++ } }
+
+  @JvmStatic fun plan(markers:List<Marker>,budget:Int):List<Layer> {
+   val sorted=markers.sortedBy { it.index }
+   if (sorted.zipWithNext().any { (a,b) -> a.index==b.index || a.layer>b.layer }) return listOf(Layer(sorted,false))
+   var remaining=budget.coerceAtLeast(0)
+   return sorted.groupBy { it.layer }.values.map { group ->
+    val disjoint=group.indices.all { i -> (i+1 until group.size).none { j -> group[i].bounds.intersects(group[j].bounds) } }
+    val captured=remaining>0 && disjoint
+    if (captured) remaining--
+    Layer(group,captured)
+   }
+  }
+
+  @JvmStatic fun execute(first:Int,last:Int,groups:List<Layer>,draw:DrawRange,paint:PaintLayer) {
+   var cursor=first
+   var ready=true
+   for (group in groups) {
+    if (!group.captured || !ready || group.markers.isEmpty()) continue
+    val start=group.markers.first().index
+    if (cursor<start) draw.draw(cursor,start)
+    cursor=start
+    if (!paint.paint(group)) { ready=false;continue }
+    for (marker in group.markers) {
+     if (cursor<marker.index) draw.draw(cursor,marker.index)
+     cursor=marker.index+1
+    }
+   }
+   if (cursor<last) draw.draw(cursor,last)
+  }
+ }
+}

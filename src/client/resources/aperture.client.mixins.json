@@ -10,6 +10,8 @@
   "ScreenshotMixin",
   "GuiGraphicsExtractorMixin",
   "AbstractSliderButtonMixin",
+  "GuiRendererMixin",
+  "GuiRenderStateMixin",
   "WidgetTextMixin",
   "WidgetScopeMixin"
  ],

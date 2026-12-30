@@ -6,6 +6,7 @@ import com.mojang.blaze3d.pipeline.TextureTarget
 import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.renderpearl.api.GpuFormat
 import com.mojang.renderpearl.api.buffers.GpuBuffer
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice
 import com.mojang.renderpearl.api.commands.CommandEncoder
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout
 import com.mojang.renderpearl.api.pipeline.BlendFunction
@@ -24,6 +25,8 @@ import java.util.Optional
 import java.util.function.Supplier
 import kotlin.math.max
 import kotlin.math.min
+
+data class GlassPanel(val draw:GlassDraw,val clip:ClipRect?)
 
 object GlassRenderer {
  private val sample=BindGroupLayout.builder().withUniform("Backdrop",UniformType.COMBINED_IMAGE_SAMPLER).build()
@@ -102,11 +105,37 @@ object GlassRenderer {
   }
  }
 
- fun draw(target: RenderTarget,viewWidth: Float,viewHeight: Float,glass: GlassDraw,clip: ClipRect?=null) {
-  if (captured!==target || viewWidth<=0f || viewHeight<=0f || !viewWidth.isFinite() || !viewHeight.isFinite()) return
+ fun draw(target:RenderTarget,viewWidth:Float,viewHeight:Float,glass:GlassDraw,clip:ClipRect?=null) {
+  drawBatch(target,viewWidth,viewHeight,listOf(GlassPanel(glass,clip)))
+ }
+
+ fun drawBatch(target:RenderTarget,viewWidth:Float,viewHeight:Float,panels:List<GlassPanel>):Boolean {
+  if (captured!==target || viewWidth<=0f || viewHeight<=0f || !viewWidth.isFinite() || !viewHeight.isFinite()) return false
+  val clear=sharp?.colorTextureView ?: return false
+  val soft=pyramid.firstOrNull()?.colorTextureView ?: clear
+  val dest=target.colorTextureView ?: return false
+  val device=RenderSystem.getDevice()
+  val encoder=device.createCommandEncoder()
+  val alignment=device.deviceInfo.limits().minUniformOffsetAlignment().toLong()
+  val data=panels.map { prepare(encoder,alignment,target,viewWidth,viewHeight,it.draw,it.clip) ?: return false }
+  if (data.isEmpty()) return true
+  val sampler=RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR)
+  val pipeline=ShaderHotReload.pipeline(composite,targetLayout.subpass(0))
+  encoder.createRenderPass(panelLabel,targetLayout,dest,Optional.empty()).use { pass ->
+   pass.setPipeline(pipeline)
+   pass.setUniform("Sharp",clear,sampler);pass.setUniform("Soft",soft,sampler)
+   for (slice in data) {
+    pass.setUniform("GlassData",slice)
+    pass.draw(4,1,0,0)
+   }
+  }
+  return true
+ }
+
+ private fun prepare(encoder:CommandEncoder,alignment:Long,target:RenderTarget,viewWidth:Float,viewHeight:Float,glass:GlassDraw,clip:ClipRect?):GpuBufferSlice? {
   val (x,y,w,h,r,style,power)=glass
-  if (!x.isFinite() || !y.isFinite() || !w.isFinite() || !h.isFinite() || !r.isFinite() || !power.isFinite()) return
-  if (w<=0f || h<=0f || style.opacity<=0f) return
+  if (!x.isFinite() || !y.isFinite() || !w.isFinite() || !h.isFinite() || !r.isFinite() || !power.isFinite()) return null
+  if (w<=0f || h<=0f || style.opacity<=0f) return null
   val pixelX=viewWidth/target.width
   val pixelY=viewHeight/target.height
   val shadowPad=if (style.shadow>0f) style.bevel*1.1f else 0f
@@ -116,11 +145,8 @@ object GlassRenderer {
   val top=max(0f,max(y-padY,clip?.top ?: 0f))
   val right=min(viewWidth,min(x+w+padX,clip?.right ?: viewWidth))
   val bottom=min(viewHeight,min(y+h+padY,clip?.bottom ?: viewHeight))
-  if (left>=right || top>=bottom) return
-  val device=RenderSystem.getDevice()
-  val encoder=device.createCommandEncoder()
-  val alignment=device.deviceInfo.limits().minUniformOffsetAlignment().toLong()
-  val data=encoder.transientMemory().allocateGpuMapped(128L,alignment,GpuBuffer.USAGE_UNIFORM).use { memory ->
+  if (left>=right || top>=bottom) return null
+  return encoder.transientMemory().allocateGpuMapped(128L,alignment,GpuBuffer.USAGE_UNIFORM).use { memory ->
    val b=memory.data().order(ByteOrder.nativeOrder())
    b.putFloat(x).putFloat(y).putFloat(w).putFloat(h)
    b.putFloat(viewWidth).putFloat(viewHeight).putFloat(GlassGyroscope.lightX(style.gyro)).putFloat(GlassGyroscope.lightY(style.gyro))
@@ -133,16 +159,6 @@ object GlassRenderer {
    b.putFloat(style.refraction).putFloat(style.dispersion).putFloat(style.bevel).putFloat(style.fresnel)
    b.putFloat(style.ambientMix).putFloat(style.adaptiveContrast).putFloat(style.gloss).putFloat(style.mode.value)
    memory.slice()
-  }
-  val clear=checkNotNull(sharp?.colorTextureView)
-  val soft=pyramid.firstOrNull()?.colorTextureView ?: clear
-  val dest=target.colorTextureView ?: return
-  val sampler=RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR)
-  encoder.createRenderPass(panelLabel,targetLayout,dest,Optional.empty()).use { pass ->
-   pass.setPipeline(ShaderHotReload.pipeline(composite,pass.activeSubpass()))
-   pass.setUniform("GlassData",data)
-   pass.setUniform("Sharp",clear,sampler); pass.setUniform("Soft",soft,sampler)
-   pass.draw(4,1,0,0)
   }
  }
 
