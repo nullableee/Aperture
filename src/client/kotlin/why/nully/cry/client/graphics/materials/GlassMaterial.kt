@@ -28,6 +28,8 @@ data class GlassMaterial(
   require(ambientMix in 0f..1f && adaptiveContrast in 0f..1f && gloss in 0f..1f && shadow in 0f..1f)
  }
 
+ fun frosted()=copy(clarity=0f,edge=0f,refraction=0f,dispersion=0f,bevel=0f,fresnel=0f,ambientMix=0f,gloss=0f,shadow=0f,gyro=0f,mode=GlassMode.regular)
+
  fun forSize(width:Float,height:Float,reference:Float=64f):GlassMaterial {
   require(width.isFinite() && height.isFinite() && reference.isFinite() && width>0f && height>0f && reference>0f)
   val scale=minOf(width,height)/reference

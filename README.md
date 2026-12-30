@@ -14,13 +14,15 @@ Requires JDK 25.
 
 On the first visit to the Minecraft title screen, Aperture displays a Setup Assistant with **System**, **Dark** and **Light** appearances. System is selected by default for a fresh installation and follows the desktop appearance. The choice applies to all Aperture UI, including Spotlight, module settings and Dynamic Island; native Minecraft and OS settings are unchanged. To change it later, open the Dynamic Island module's settings in Spotlight and choose **Appearance (all Aperture UI)**. The value indicates the selected preference, not the current effective color.
 
-The assistant saves only the appearance preference in `config/aperture/conf.cfg` inside the current game directory (`run/config/aperture/conf.cfg` for the development client):
+The assistant also offers **Frosted Glass** (matte blur) and **Liquid Glass** (refraction and Fresnel highlights) with separate preview cards. The choice applies to Spotlight and its glass panels, inspectors and menus; change it later under **Glass material** in the Dynamic Island module settings. Liquid Glass is selected by default, including for existing configs without a glass preference.
+
+The assistant saves both preferences in `config/aperture/conf.cfg` inside the current game directory (`run/config/aperture/conf.cfg` for the development client):
 
 ```json
-{"theme":"system"}
+{"theme":"system","glass":"liquid"}
 ```
 
-The available values are `system`, `dark` and `light`. Existing explicit choices are preserved, including through migration from a legacy `conf.cfg` in the game directory; the old file is not deleted. In System mode, bounded background reads check the XDG desktop portal (with GNOME/KDE fallbacks), macOS appearance preference or Windows app color-mode registry value every four seconds. If detection is unavailable, the last known appearance is retained (dark before the first successful reading). Explicit modes always override desktop changes. A missing or invalid preferred-theme file will trigger Setup Assistant if no valid legacy preference can be migrated.
+The theme values are `system`, `dark` and `light`; glass values are `frosted` and `liquid`. Existing explicit choices are preserved, including through migration from a legacy `conf.cfg` in the game directory; the old file is not deleted. In System mode, bounded background reads check the XDG desktop portal (with GNOME/KDE fallbacks), macOS appearance preference or Windows app color-mode registry value every four seconds. If detection is unavailable, the last known appearance is retained (dark before the first successful reading). Explicit modes always override desktop changes. A missing or invalid preferred-theme file will trigger Setup Assistant if no valid legacy preference can be migrated.
 
 ## 2D rendering
 
@@ -70,14 +72,14 @@ On the client thread, `Aperture.instance.bindings.bind(fn,key)` assigns an `Inpu
 
 ## ClickGUI and motion
 
-Press **Right Shift** in-game to open Aperture's Spotlight palette. Its resting state is a compact Liquid Glass search field with four independent glass mode buttons. Type to search real registered modules by name, category, description or shortcut, and find local actions and calculations. The browser expands only as needed.
+Press **Right Shift** in-game to open Aperture's Spotlight palette. Its resting state is a compact glass search field using the selected material, with four independent mode buttons. Type to search real registered modules by name, category, description or shortcut, and find local actions and calculations. The browser expands only as needed.
 
 - **Ctrl+1 / Modules:** an icon catalog grouped by category; choose a module to open its inspector.
 - **Ctrl+2 / Settings:** browse and search module settings.
 - **Ctrl+3 / Actions:** timer, stopwatch, clock, calculator and offline unit conversion. For example, `timer 5m`, `tm 90s`, `sw`, `2*(3+4)`, `10 km to mi`, `20 C to F`. Timer notifications stay inside Minecraft and work when Spotlight is closed. Ctrl+Shift+C explicitly copies a selected calculation/conversion result.
 - **Ctrl+4 / History:** recent searches from this Aperture session; select one to restore it. No OS clipboard monitoring, persistence or network service is used.
 
-Use arrow keys to navigate, Enter to open settings or run an action, Ctrl+Enter to toggle a module. Typed mode filters `/modules`, `/settings`, `/actions`, `/history` and `/search` are available. Each inspector displays its real settings, enabled state and key binding. Click a choice setting to open its animated Liquid Glass menu; select a value with the mouse or arrow keys and Enter. Escape dismisses that menu first, then the inspector, clears the query or returns to the compact palette before closing. Click a key label to capture a replacement; Escape cancels capture, and Delete or Backspace clears the binding. Minecraft's HUD stays visible outside the palette. The opening key can also be changed in Minecraft's Aperture key bindings.
+Use arrow keys to navigate, Enter to open settings or run an action, Ctrl+Enter to toggle a module. Typed mode filters `/modules`, `/settings`, `/actions`, `/history` and `/search` are available. Each inspector displays its real settings, enabled state and key binding. Click a choice setting to open its animated glass menu; select a value with the mouse or arrow keys and Enter. Escape dismisses that menu first, then the inspector, clears the query or returns to the compact palette before closing. Click a key label to capture a replacement; Escape cancels capture, and Delete or Backspace clears the binding. Minecraft's HUD stays visible outside the palette. The opening key can also be changed in Minecraft's Aperture key bindings.
 
 The palette takes its cues from [Spotlight in macOS Tahoe](https://support.apple.com/en-gb/guide/mac-help/mchlp1008/26/mac/26), [Spotlight quick actions](https://support.apple.com/guide/shortcuts-mac/run-a-shortcut-from-spotlight-apd8d2af91df/mac), Apple’s [Human Interface Guidelines on materials](https://developer.apple.com/design/human-interface-guidelines/materials) and [motion](https://developer.apple.com/design/human-interface-guidelines/motion). Right Shift uses a reversible, velocity-preserving damped spring around the Spotlight window's center, with a 220 ms response and a small overshoot. Opening fades from 0 to 1 opacity, removes the presentation blur and scales toward 1.00 from 1.04; closing reverses these effects. Retargeting keeps the current position and velocity. The reusable smooth, snappy and bouncy spring presets take cues from Apple's [Animate with springs](https://developer.apple.com/videos/play/wwdc2023/10158/), with an independent analytical solver. A reusable independent [Genie effect](https://patents.google.com/patent/US6396520B1/en) renderer remains available to other windows. Reduced motion skips the transition.
 

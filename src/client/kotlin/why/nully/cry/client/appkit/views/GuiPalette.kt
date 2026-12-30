@@ -2,9 +2,12 @@ package why.nully.cry.client.appkit.views
 
 import why.nully.cry.client.core.config.Appearance
 import why.nully.cry.client.core.config.AppearanceStore
+import why.nully.cry.client.core.config.GlassPreference
 import why.nully.cry.client.graphics.materials.GlassMaterial
 
-internal class GuiPalette private constructor(private val appearance:Appearance) {
+internal class GuiPalette private constructor(private val appearance:Appearance,glass:GlassPreference) {
+ private val liquid=glass==GlassPreference.liquid
+ private fun material(style:GlassMaterial)=if (liquid) style else style.frosted()
  val light=appearance==Appearance.light
  private fun c(dark:Int,light:Int)=appearance.color(dark,light)
  val ink=c(0xfff3f3f5.toInt(),0xff1d1d1f.toInt())
@@ -87,19 +90,25 @@ internal class GuiPalette private constructor(private val appearance:Appearance)
  val clearCross=c(0xff343436.toInt(),0xfff7f7fa.toInt())
  val dim=c(0x24080b12,0x18000000)
 
- val paletteGlass=if (light)
+ private val paletteBase=if (light)
   GlassMaterial.regular.copy(tint=0xdbf8f8fa.toInt(),saturation=0.70f,luminance=1.04f,refraction=6f,bevel=9f,clarity=0.12f,ambientMix=0.09f,adaptiveContrast=0.015f,gloss=0.38f,shadow=0f,edge=0.09f,gyro=0.30f,dispersion=0.06f,fresnel=0.28f)
  else GlassMaterial.regular.copy(tint=0xb51b1b1e.toInt(),saturation=0.70f,luminance=0.72f,refraction=6f,bevel=9f,clarity=0.12f,ambientMix=0.16f,adaptiveContrast=0.52f,gloss=0.36f,shadow=0f,edge=0.12f,gyro=0.30f,dispersion=0.06f,fresnel=0.28f)
- val pillGlass=paletteGlass.copy(tint=c(0xa51c1c1f.toInt(),0xd5f7f7fa.toInt()),refraction=5f,bevel=8f,clarity=0.20f,gloss=0.42f,edge=if (light) 0.10f else 0.14f)
- val modalGlass=if (light)
+ val paletteGlass=material(if (liquid)
+  paletteBase.copy(tint=c(0x981b1b1e.toInt(),0xc0f8f8fa.toInt()),refraction=13f,bevel=13f,clarity=0.24f,fresnel=0.72f)
+ else paletteBase)
+ private val pillBase=paletteBase.copy(tint=c(0xa51c1c1f.toInt(),0xd5f7f7fa.toInt()),refraction=5f,bevel=8f,clarity=0.20f,gloss=0.42f,edge=if (light) 0.10f else 0.14f)
+ val pillGlass=material(if (liquid)
+  pillBase.copy(tint=c(0x901c1c1f.toInt(),0xbef7f7fa.toInt()),refraction=9f,bevel=10f,clarity=0.26f,fresnel=0.62f)
+ else pillBase)
+ val modalGlass=material(if (light)
   GlassMaterial.regular.copy(tint=0xe5f5f5f8.toInt(),saturation=0.45f,luminance=1.05f,clarity=0.05f,refraction=2.8f,bevel=7f,edge=0.08f,gloss=0.19f,fresnel=0.15f,shadow=0.06f,gyro=0.3f,ambientMix=0.08f,adaptiveContrast=0.01f,dispersion=0.05f)
- else GlassMaterial.regular.copy(tint=0xb82e2e31.toInt(),saturation=0.25f,luminance=0.49f,clarity=0.04f,refraction=2.8f,bevel=7f,edge=0.09f,gloss=0.16f,fresnel=0.15f,shadow=0.08f,gyro=0.3f,ambientMix=0.08f,adaptiveContrast=0.14f,dispersion=0.05f)
+ else GlassMaterial.regular.copy(tint=0xb82e2e31.toInt(),saturation=0.25f,luminance=0.49f,clarity=0.04f,refraction=2.8f,bevel=7f,edge=0.09f,gloss=0.16f,fresnel=0.15f,shadow=0.08f,gyro=0.3f,ambientMix=0.08f,adaptiveContrast=0.14f,dispersion=0.05f))
 
- val choiceGlass=paletteGlass.copy(tint=c(0xd52b2b30.toInt(),0xdff4f4f7.toInt()),saturation=0.65f,luminance=if (light) 1.03f else 0.76f,refraction=5.5f,bevel=8f,clarity=0.22f,gloss=0.26f,edge=0.10f,dispersion=0.08f,adaptiveContrast=if (light) 0.01f else 0.18f,fresnel=0.30f,shadow=0f)
+ val choiceGlass=material(paletteBase.copy(tint=c(0xd52b2b30.toInt(),0xdff4f4f7.toInt()),saturation=0.65f,luminance=if (light) 1.03f else 0.76f,refraction=5.5f,bevel=8f,clarity=0.22f,gloss=0.26f,edge=0.10f,dispersion=0.08f,adaptiveContrast=if (light) 0.01f else 0.18f,fresnel=0.30f,shadow=0f))
 
  companion object {
-  private val dark=GuiPalette(Appearance.dark)
-  private val light=GuiPalette(Appearance.light)
-  val current:GuiPalette get()=if (AppearanceStore.current==Appearance.light) light else dark
+  private val palettes=Appearance.entries.associateWith { appearance -> GlassPreference.entries.associateWith { glass -> GuiPalette(appearance,glass) } }
+  fun of(appearance:Appearance,glass:GlassPreference)=palettes.getValue(appearance).getValue(glass)
+  val current:GuiPalette get()=of(AppearanceStore.current,AppearanceStore.glassPreference)
  }
 }

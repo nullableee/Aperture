@@ -118,4 +118,11 @@ val checkSystemAppearance=tasks.register<JavaExec>("checkSystemAppearance") {
  mainClass.set(layout.projectDirectory.file("tests/SystemAppearanceProbe.java").asFile.absolutePath)
  workingDir=layout.buildDirectory.get().asFile
 }
-tasks.named("check") { dependsOn(checkWorldRender,checkModuleToggle,checkAppearanceMigration,checkSystemAppearance) }
+val checkGlassTheme=tasks.register<JavaExec>("checkGlassTheme") {
+ group="verification"
+ dependsOn("clientClasses")
+ classpath=sourceSets["client"].runtimeClasspath
+ mainClass.set(layout.projectDirectory.file("tests/GlassThemeProbe.java").asFile.absolutePath)
+ workingDir=layout.buildDirectory.get().asFile
+}
+tasks.named("check") { dependsOn(checkWorldRender,checkModuleToggle,checkAppearanceMigration,checkSystemAppearance,checkGlassTheme) }
