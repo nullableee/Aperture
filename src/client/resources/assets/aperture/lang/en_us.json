@@ -195,5 +195,13 @@
  "aperture.setting.spatial_glass.content": "Content",
  "aperture.setting.spatial_glass.content.description": "Show local visual controls or just glass",
  "aperture.setting.spatial_glass.content.option.controls": "Controls",
- "aperture.setting.spatial_glass.content.option.glass": "Glass only"
+ "aperture.setting.spatial_glass.content.option.glass": "Glass only",
+ "aperture.lock.title": "Aperture Lock Screen",
+ "aperture.lock.singleplayer": "Play",
+ "aperture.lock.multiplayer": "Multiplayer",
+ "aperture.lock.options": "Settings",
+ "aperture.lock.quit": "Quit",
+ "aperture.lock.vanilla": "Minecraft",
+ "aperture.lock.hint": "Click or press Enter to continue",
+ "aperture.lock.escape": "Esc: Minecraft menu"
 }

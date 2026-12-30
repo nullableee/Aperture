@@ -9,6 +9,7 @@ import why.nully.cry.client.appkit.activity.media.NowPlaying
 import why.nully.cry.client.appkit.windows.ClickGuiPreview
 import why.nully.cry.client.appkit.windows.IslandPreview
 import why.nully.cry.client.appkit.windows.SetupAssistantScreen
+import why.nully.cry.client.appkit.windows.LockScreen
 import why.nully.cry.client.core.events.EventBackdrop2D
 import why.nully.cry.client.core.events.EventRender2D
 import why.nully.cry.client.graphics.materials.GlassGyroscope
@@ -41,8 +42,11 @@ object UiCompositor {
   val canvas=Render2D(window.width/scale,window.height/scale,scale)
   try {
    if (aboveGui) {
-    val setup=minecraft.gui.screen() as? SetupAssistantScreen
-    if (setup!=null) setup.paint(canvas) else Aperture.instance.eventBus.post(EventRender2D(canvas))
+    when (val screen=minecraft.gui.screen()) {
+     is SetupAssistantScreen -> screen.paint(canvas)
+     is LockScreen -> if (minecraft.gui.overlay()==null) screen.paint(canvas)
+     else -> Aperture.instance.eventBus.post(EventRender2D(canvas))
+    }
    }
    else Aperture.instance.eventBus.post(EventBackdrop2D(canvas))
    canvas.submit(target)

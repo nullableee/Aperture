@@ -166,4 +166,11 @@ val checkModuleIcons=tasks.register<JavaExec>("checkModuleIcons") {
  mainClass.set(layout.projectDirectory.file("tests/ModuleIconsProbe.java").asFile.absolutePath)
  workingDir=layout.buildDirectory.get().asFile
 }
-tasks.named("check") { dependsOn(checkWorldRender,checkModuleToggle,checkAppearanceMigration,checkSystemAppearance,checkGlassTheme,checkGlassBlur,checkSettingsSlider,checkVanillaWidgets,checkWidgetLabels,checkModuleIcons) }
+val checkLockScreen=tasks.register<JavaExec>("checkLockScreen") {
+ group="verification"
+ dependsOn("clientClasses")
+ classpath=sourceSets["client"].runtimeClasspath
+ mainClass.set(layout.projectDirectory.file("tests/LockScreenProbe.java").asFile.absolutePath)
+ workingDir=layout.buildDirectory.get().asFile
+}
+tasks.named("check") { dependsOn(checkLockScreen,checkWorldRender,checkModuleToggle,checkAppearanceMigration,checkSystemAppearance,checkGlassTheme,checkGlassBlur,checkSettingsSlider,checkVanillaWidgets,checkWidgetLabels,checkModuleIcons) }

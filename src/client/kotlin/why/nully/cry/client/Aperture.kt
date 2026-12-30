@@ -27,6 +27,7 @@ import why.nully.cry.client.core.functions.ui.DynamicIsland
 import why.nully.cry.client.appkit.windows.ClickGuiPreview
 import why.nully.cry.client.appkit.windows.IslandPreview
 import why.nully.cry.client.appkit.windows.SetupAssistantScreen
+import why.nully.cry.client.appkit.windows.LockScreen
 
 enum class Aperture {
  instance;
@@ -74,9 +75,12 @@ enum class Aperture {
   if (!started) return
   AppearanceStore.poll()
   val client=Minecraft.getInstance()
-  if (!AppearanceStore.configured && client.isGameLoadFinished() && client.gui.overlay()==null) {
+  if (client.isGameLoadFinished() && client.gui.overlay()==null && client.level==null) {
    val title=client.gui.screen() as? TitleScreen
-   if (title!=null) client.gui.setScreen(SetupAssistantScreen(title))
+   if (title!=null) {
+    if (!AppearanceStore.configured) client.gui.setScreen(SetupAssistantScreen(title))
+    else LockScreen.create(client,title)?.let(client.gui::setScreen)
+   }
   }
   bindings.tick()
   SpotlightUtilities.tick()?.let {

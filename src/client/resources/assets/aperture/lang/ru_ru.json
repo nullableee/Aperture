@@ -195,5 +195,13 @@
  "aperture.setting.spatial_glass.content": "Содержимое",
  "aperture.setting.spatial_glass.content.description": "Управление внешним видом или только стекло",
  "aperture.setting.spatial_glass.content.option.controls": "Управление",
- "aperture.setting.spatial_glass.content.option.glass": "Только стекло"
+ "aperture.setting.spatial_glass.content.option.glass": "Только стекло",
+ "aperture.lock.title": "Экран блокировки Aperture",
+ "aperture.lock.singleplayer": "Играть",
+ "aperture.lock.multiplayer": "Сеть",
+ "aperture.lock.options": "Настройки",
+ "aperture.lock.quit": "Выход",
+ "aperture.lock.vanilla": "Minecraft",
+ "aperture.lock.hint": "Нажмите мышь или Enter для продолжения",
+ "aperture.lock.escape": "Esc: меню Minecraft"
 }
