@@ -1,4 +1,3 @@
-// Standalone synthetic probe; no Minecraft process, user screenshots, or network.
 import why.nully.cry.client.appkit.activity.ScreenshotThumbnail;
 import why.nully.cry.client.appkit.activity.ScreenshotPreviewBuffer;
 import why.nully.cry.client.appkit.activity.media.MediaArtwork;

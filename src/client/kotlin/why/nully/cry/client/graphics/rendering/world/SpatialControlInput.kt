@@ -12,9 +12,9 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import why.nully.cry.client.Aperture
+import why.nully.cry.client.core.config.AppearancePreference
 import why.nully.cry.client.core.functions.visual.SpatialGlass
 
-/** A consumed attack press stays consumed until release. A held key never activates a tile. */
 internal class SpatialPressGate {
  private var holding=false
  private var owned=false
@@ -24,7 +24,6 @@ internal class SpatialPressGate {
  }
 
  fun handle(clickCount:Int,down:Boolean,mouse:Boolean,activate:()->Boolean):Boolean {
-  // Mouse button clicks are physical edges; a rebound keyboard button can generate repeats.
   if (clickCount>0 && (mouse || !holding)) {
    val consumed=activate()
    holding=down
@@ -37,15 +36,18 @@ internal class SpatialPressGate {
  }
 }
 
-internal data class VisibleSpatialTile(
+internal data class VisibleSpatialTile @JvmOverloads constructor(
  val session:SpatialGlassSession<*>,val anchor:SpatialGlassAnchor,val scale:Float,
- val tile:SpatialTile,val active:Boolean,val time:Long
+ val tile:SpatialTile,val active:Boolean,val time:Long,
+ val appearancePreference:AppearancePreference=if (active) AppearancePreference.light else AppearancePreference.dark
 ) {
  fun fresh(current:SpatialGlassSession<*>?,size:Float,now:Long)=
   session===current && scale==size && now-time in 0L..250_000_000L
+
+ fun matchesState(state:SpatialControlState)=state.available(tile) && state.active(tile)==active &&
+  (tile!=SpatialTile.appearance || state.appearancePreference==appearancePreference)
 }
 
-/** All actions are client cosmetic changes, never world interactions. */
 internal class SpatialControlActions(
  private val island:()->Unit,private val appearance:()->Unit,private val screenshot:()->Unit
 ) {
@@ -79,7 +81,6 @@ internal object SpatialControlInput {
    !player.isSpectator && player.isAlive && !player.isUsingItem
  }
 
- /** Reject even visually transparent block outlines and nearer entity geometry. */
  fun visibleHit(level:ClientLevel,player:LocalPlayer,anchor:SpatialGlassAnchor,scale:Double,origin:Vec3,direction:Vec3):SpatialTileHit? {
   return SpatialControlsLayout.visibleHit(anchor,scale,origin,direction,player.blockInteractionRange()) { from,point ->
    if (level.clip(ClipContext(from,point,ClipContext.Block.OUTLINE,ClipContext.Fluid.ANY,player)).type!=HitResult.Type.MISS ||

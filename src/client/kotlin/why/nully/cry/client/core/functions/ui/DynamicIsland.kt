@@ -20,8 +20,16 @@ import why.nully.cry.client.core.events.EventTick
 import why.nully.cry.client.core.functions.Category
 import why.nully.cry.client.core.functions.Function
 import why.nully.cry.client.core.settings.BooleanSetting
+import why.nully.cry.client.core.settings.ChoiceOption
+import why.nully.cry.client.core.settings.ExternalChoiceSetting
+import why.nully.cry.client.core.config.AppearancePreference
+import why.nully.cry.client.core.config.AppearanceStore
 
 class DynamicIsland:Function("Dynamic Island",Category.hud,"Live activities in a compact animated island",defaultKey=InputConstants.KEY_F7) {
+ private val appearance=setting(ExternalChoiceSetting("appearance","Appearance (all Aperture UI)","system",
+  listOf(ChoiceOption("system","System"),ChoiceOption("dark","Dark"),ChoiceOption("light","Light")),
+  "Follow the desktop appearance or override it throughout Aperture",
+  { AppearanceStore.preference.name },{ AppearanceStore.choose(AppearancePreference.valueOf(it)) }))
  private val idle=setting(BooleanSetting("idle","Show idle capsule",true,"Keep a minimal island visible when no activities are running"))
  private val timers=setting(BooleanSetting("timers","Timers",true,"Show Spotlight countdown and completion"))
  private val stopwatch=setting(BooleanSetting("stopwatch","Stopwatch",true,"Show elapsed time from Spotlight"))

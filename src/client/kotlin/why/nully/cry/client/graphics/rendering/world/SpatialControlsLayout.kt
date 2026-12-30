@@ -1,13 +1,15 @@
 package why.nully.cry.client.graphics.rendering.world
 
 import net.minecraft.world.phys.Vec3
+import why.nully.cry.client.core.config.AppearancePreference
 import why.nully.cry.client.graphics.rendering.Render3D
 import kotlin.math.*
 
 internal enum class SpatialTile(val x:Double) { island(-.55),appearance(0.0),screenshot(.55) }
 
-internal data class SpatialControlState(
- val island:Boolean,val light:Boolean,val screenshot:Boolean,val islandAvailable:Boolean=true
+internal data class SpatialControlState @JvmOverloads constructor(
+ val island:Boolean,val light:Boolean,val screenshot:Boolean,val islandAvailable:Boolean=true,
+ val appearancePreference:AppearancePreference=if (light) AppearancePreference.light else AppearancePreference.dark
 ) {
  fun active(tile:SpatialTile)=when(tile) {
   SpatialTile.island -> island
@@ -33,7 +35,6 @@ internal object SpatialControlsLayout {
   return Vec3(-sin(y)*cos(p),-sin(p),cos(y)*cos(p))
  }
 
- /** Intersect the actual rounded tile surfaces, not the surrounding glass or a back face. */
  fun hit(anchor:SpatialGlassAnchor,scale:Double,origin:Vec3,direction:Vec3,reach:Double):SpatialTileHit? {
   if (!scale.isFinite() || scale<=0.0 || !reach.isFinite() || reach<=0.0) return null
   if (!origin.finite() || !direction.finite()) return null
@@ -80,9 +81,9 @@ internal object SpatialControlsLayout {
  private data class Palette(val top:Int,val bottom:Int,val edge:Int,val ink:Int,val accent:Int,val status:Int)
  internal data class Prepared(val state:SpatialControlState,val hover:SpatialTile?,val faces:List<SpatialGlassMesh.Face>)
 
- // Each layout is partitioned once. No stacked translucent triangles, even over the symbols.
- private val darkGeometry by lazy { geometry(false) }
- private val lightGeometry by lazy { geometry(true) }
+ private val darkGeometry by lazy { geometry(AppearancePreference.dark) }
+ private val lightGeometry by lazy { geometry(AppearancePreference.light) }
+ private val systemGeometry by lazy { geometry(AppearancePreference.system) }
 
  fun drawPanel(canvas:Render3D,mesh:SpatialGlassMesh,state:SpatialControlState,hover:SpatialTile?):Boolean {
   val prepared=mesh.preparedControls?.takeIf { it.state==state && it.hover==hover } ?: prepare(mesh,state,hover).also {
@@ -94,7 +95,12 @@ internal object SpatialControlsLayout {
 
  private fun prepare(mesh:SpatialGlassMesh,state:SpatialControlState,hover:SpatialTile?):Prepared {
   val palettes=SpatialTile.entries.associateWith { tile -> palette(state,tile,hover==tile && state.available(tile)) }
-  val faces=(if(state.light) lightGeometry else darkGeometry).map { q ->
+  val geometry=when(state.appearancePreference) {
+   AppearancePreference.system -> systemGeometry
+   AppearancePreference.light -> lightGeometry
+   AppearancePreference.dark -> darkGeometry
+  }
+  val faces=geometry.map { q ->
    fun color(p:PlanePoint):Int {
     val glass=mesh.coreColor(p)
     val tile=q.paint.tile ?: return glass
@@ -147,7 +153,7 @@ internal object SpatialControlsLayout {
   return channel(24) or channel(16) or channel(8) or channel(0)
  }
 
- private fun geometry(light:Boolean):List<PlanarQuad<Paint>> {
+ private fun geometry(appearance:AppearancePreference):List<PlanarQuad<Paint>> {
   val regions=ArrayList<PaintRegion<Paint>>()
   regions+=PaintRegion(SpatialGlassMesh.outline(SpatialGlassMesh.CORE_INSET),Paint(null,Part.glass))
   for(tile in SpatialTile.entries) {
@@ -162,13 +168,22 @@ internal object SpatialControlsLayout {
      region(perimeter(x,.045,.147,.058,.058))
      region(circle(x+.09,.045,.013),Part.accent)
     }
-    SpatialTile.appearance -> if(light) {
-     region(circle(x,y,.067))
-     for(i in 0 until 8) {
-      val a=i*PI/4
-      region(stroke(x+cos(a)*.09,y+sin(a)*.09,x+cos(a)*.143,y+sin(a)*.143,.018))
+    SpatialTile.appearance -> when(appearance) {
+     AppearancePreference.system -> {
+      region(rectangle(x,y+.018,.136,.092))
+      region(rectangle(x,y+.018,.116,.072),Part.body)
+      region(rectangle(x,y-.092,.012,.018))
+      region(rectangle(x,y-.119,.069,.012))
      }
-    } else region(moon(x,y))
+     AppearancePreference.light -> {
+      region(circle(x,y,.067))
+      for(i in 0 until 8) {
+       val a=i*PI/4
+       region(stroke(x+cos(a)*.09,y+sin(a)*.09,x+cos(a)*.143,y+sin(a)*.143,.018))
+      }
+     }
+     AppearancePreference.dark -> region(moon(x,y))
+    }
     SpatialTile.screenshot -> {
      region(perimeter(x,y,.142,.093,.027))
      region(perimeter(x,y,.123,.074,.013),Part.body)
@@ -195,6 +210,9 @@ internal object SpatialControlsLayout {
    }
   }
  }
+
+ private fun rectangle(x:Double,y:Double,w:Double,h:Double)=listOf(
+  PlanePoint(x+w,y+h),PlanePoint(x-w,y+h),PlanePoint(x-w,y-h),PlanePoint(x+w,y-h))
 
  private fun circle(x:Double,y:Double,r:Double)=List(24) { i ->
   val a=i*PI/12

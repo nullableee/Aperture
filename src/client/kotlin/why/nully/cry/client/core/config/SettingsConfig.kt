@@ -19,7 +19,7 @@ internal class SettingsConfig(directory:Path) {
  private var newerVersion=false
 
  @Synchronized fun load(functions:List<Function>) {
-  functions.forEach { it.resetSettings() }
+  functions.forEach { fn -> fn.settings.filter { it.storedWithModule }.forEach { it.reset() } }
   snapshot=null;newerVersion=false
   if (!Files.isRegularFile(file)) return
   try {
@@ -35,11 +35,11 @@ internal class SettingsConfig(directory:Path) {
    val modules=child(json,"functions")
    for (fn in functions) {
     val module=child(modules,fn.id)
-    for (setting in fn.settings) setting.restore(module?.get(setting.id))
+    for (setting in fn.settings) if (setting.storedWithModule) setting.restore(module?.get(setting.id))
    }
    snapshot=json
   } catch (error:Exception) {
-   functions.forEach { it.resetSettings() }
+   functions.forEach { fn -> fn.settings.filter { it.storedWithModule }.forEach { it.reset() } }
    logger.warn("Could not load {}, using defaults: {}",file,error.message)
   }
  }
@@ -52,9 +52,11 @@ internal class SettingsConfig(directory:Path) {
    json.addProperty("version",1)
    val modules=child(json,"functions") ?: JsonObject().also { json.add("functions",it) }
    for (fn in functions) {
-    if (fn.settings.isEmpty()) continue
+    if (fn.settings.none { it.storedWithModule }) continue
     val module=child(modules,fn.id) ?: JsonObject().also { modules.add(fn.id,it) }
-    for (setting in fn.settings) module.add(setting.id,setting.encode())
+    for (setting in fn.settings) {
+     if (setting.storedWithModule) module.add(setting.id,setting.encode()) else module.remove(setting.id)
+    }
    }
    if (json==snapshot && Files.isRegularFile(file)) return true
    Files.createDirectories(file.parent)

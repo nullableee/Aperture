@@ -12,27 +12,25 @@ import net.minecraft.network.chat.Component
 import why.nully.cry.client.appkit.views.SetupAssistantView
 import why.nully.cry.client.appkit.views.SetupLabels
 import why.nully.cry.client.appkit.views.SetupTarget
-import why.nully.cry.client.core.config.Appearance
+import why.nully.cry.client.core.config.AppearancePreference
 import why.nully.cry.client.core.config.AppearanceStore
 import why.nully.cry.client.graphics.rendering.Render2D
 
-internal class SetupSelection(initial:Appearance,private val save:(Appearance)->Boolean) {
+internal class SetupSelection(initial:AppearancePreference,private val save:(AppearancePreference)->Boolean) {
  var selected=initial
   private set
- var focus=if (selected==Appearance.light) SetupTarget.light else SetupTarget.dark
+ var focus=target(initial)
   private set
  var error=false
   private set
 
  fun activate(target:SetupTarget):Boolean {
   focus=target
-  when (target) {
-   SetupTarget.light -> { selected=Appearance.light;error=false }
-   SetupTarget.dark -> { selected=Appearance.dark;error=false }
-   SetupTarget.continueButton -> {
-    if (save(selected)) { error=false;return true }
-    error=true
-   }
+  val preference=target.preference
+  if (preference!=null) { selected=preference;error=false }
+  else {
+   if (save(selected)) { error=false;return true }
+   error=true
   }
   return false
  }
@@ -42,13 +40,20 @@ internal class SetupSelection(initial:Appearance,private val save:(Appearance)->
   focus=entries[Math.floorMod(focus.ordinal+step,entries.size)]
  }
 
+ fun horizontal(step:Int):SetupTarget {
+  val choices=SetupTarget.entries.filter { it.preference!=null }
+  val current=choices.indexOf(target(focus.preference ?: selected))
+  return choices[Math.floorMod(current+step,choices.size)]
+ }
+
  fun down() { focus=SetupTarget.continueButton }
- fun up() { focus=if (selected==Appearance.light) SetupTarget.light else SetupTarget.dark }
+ fun up() { focus=target(selected) }
+ private fun target(value:AppearancePreference)=SetupTarget.entries.first { it.preference==value }
 }
 
 internal class SetupAssistantScreen(private val previous:TitleScreen):Screen(text("title","Choose your appearance")) {
- private val selection=SetupSelection(AppearanceStore.current,AppearanceStore::choose)
- private val view=SetupAssistantView(selection.selected)
+ private val selection=SetupSelection(AppearanceStore.preference,AppearanceStore::choose)
+ private val view=SetupAssistantView(selection.selected,AppearanceStore.systemAppearance)
  private var keyboardFocus=false
  private val selected get()=selection.selected
  private val focus get()=selection.focus
@@ -58,14 +63,14 @@ internal class SetupAssistantScreen(private val previous:TitleScreen):Screen(tex
 
  override fun extractRenderState(graphics:GuiGraphicsExtractor) {
   val x=graphics.mouseX().toFloat();val y=graphics.mouseY().toFloat()
-  view.frame(width,height,x,y,selected)
+  view.frame(width,height,x,y,selected,AppearanceStore.systemAppearance)
   if (view.hit(x,y)!=null) graphics.requestCursor(CursorTypes.POINTING_HAND)
  }
 
  internal fun paint(canvas:Render2D) {
   val labels=SetupLabels(text("title","Choose your appearance").string,
    text("subtitle","Choose how Aperture looks throughout the client.").string,
-   text("light","Light").string,text("dark","Dark").string,text("continue","Continue").string,
+   text("system","System").string,text("light","Light").string,text("dark","Dark").string,text("continue","Continue").string,
    text("error","Could not save your choice. Try again.").string,text("preview","Spotlight Search").string)
   view.paint(canvas,labels,focus.takeIf { keyboardFocus },error)
  }
@@ -86,7 +91,7 @@ internal class SetupAssistantScreen(private val previous:TitleScreen):Screen(tex
   keyboardFocus=true
   when {
    event.isCycleFocus && !event.repeat() -> selection.cycle(if (event.hasShiftDown()) -1 else 1)
-   event.isLeft || event.isRight -> activate(if (event.isLeft) SetupTarget.light else SetupTarget.dark)
+   event.isLeft || event.isRight -> activate(selection.horizontal(if (event.isLeft) -1 else 1))
    event.isDown -> selection.down()
    event.isUp -> selection.up()
    event.isSelection && !event.repeat() -> activate(focus)
@@ -97,11 +102,12 @@ internal class SetupAssistantScreen(private val previous:TitleScreen):Screen(tex
  override fun updateNarrationState(output:NarrationElementOutput) {
   super.updateNarrationState(output)
   val label=when (focus) {
+   SetupTarget.system -> text("system","System")
    SetupTarget.light -> text("light","Light")
    SetupTarget.dark -> text("dark","Dark")
    SetupTarget.continueButton -> text("continue","Continue")
   }
-  val active=focus==SetupTarget.light && selected==Appearance.light || focus==SetupTarget.dark && selected==Appearance.dark
+  val active=focus.preference==selected
   output.add(NarratedElementType.POSITION,if (active) label.copy().append(", ").append(text("selected","Selected")) else label)
   if (error) output.add(NarratedElementType.HINT,text("error","Could not save your choice. Try again."))
  }

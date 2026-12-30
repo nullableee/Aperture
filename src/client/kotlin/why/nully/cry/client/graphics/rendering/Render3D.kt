@@ -9,7 +9,6 @@ internal data class Line3D(val a:Vertex3D,val b:Vertex3D,val direction:Vertex3D,
 internal data class Quad3D(val a:Vertex3D,val b:Vertex3D,val c:Vertex3D,val d:Vertex3D,val colorA:Int,val colorB:Int,val colorC:Int,val colorD:Int)
 internal class Frame3D(val lines:List<Line3D>,val quads:List<Quad3D>)
 
-/** One extraction callback only. Positions are absolute world coordinates; colors are ARGB. */
 class Render3D private constructor(val camera:Vec3) {
  private val owner=Thread.currentThread()
  private var open=true
@@ -29,7 +28,6 @@ class Render3D private constructor(val camera:Vec3) {
   return if (x.isFinite() && y.isFinite() && z.isFinite()) Vertex3D(x,y,z) else null
  }
 
- /** A depth-tested segment; width uses vanilla screen-space line units. Returns false if not queued. */
  fun line(from:Vec3,to:Vec3,color:Int,width:Float=1f):Boolean {
   if (!active(color) || !width.isFinite() || width<=0f) return false
   val a=relative(from) ?: return false
@@ -45,11 +43,9 @@ class Render3D private constructor(val camera:Vec3) {
   return true
  }
 
- /** Four coplanar corners in perimeter order; straight-alpha ARGB, depth-tested against the world. */
  fun quad(p0:Vec3,p1:Vec3,p2:Vec3,p3:Vec3,color:Int):Boolean=
   gradientQuad(p0,p1,p2,p3,color,color,color,color)
 
- /** A planar quad with per-vertex straight-alpha colors. Repeat the last corner for a triangle. */
  fun gradientQuad(p0:Vec3,p1:Vec3,p2:Vec3,p3:Vec3,c0:Int,c1:Int,c2:Int,c3:Int):Boolean {
   if (!active(c0 or c1 or c2 or c3)) return false
   val a=relative(p0) ?: return false
@@ -64,7 +60,6 @@ class Render3D private constructor(val camera:Vec3) {
  companion object {
   const val MAX_PRIMITIVES=16_384
 
-  // Transfer ownership only after all listeners return. Retaining a canvas cannot mutate the published frame.
   @JvmName("extract")
   internal fun extract(camera:Vec3,record:(Render3D)->Unit):Frame3D? {
    val canvas=Render3D(camera)

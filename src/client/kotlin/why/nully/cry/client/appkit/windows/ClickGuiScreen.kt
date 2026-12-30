@@ -241,7 +241,6 @@ class ClickGuiScreen internal constructor(private val launcher:ClickGui) :
  }
 
  override fun keyPressed(event:KeyEvent):Boolean {
-  // Preserve priority: animation, nested choice menu, key capture, settings, then Spotlight.
   if (presentationMotion!=null) {
    if (!event.repeat() && binding.isLauncher(InputConstants.getKey(event))) presentationMotion?.reverse()
    return true

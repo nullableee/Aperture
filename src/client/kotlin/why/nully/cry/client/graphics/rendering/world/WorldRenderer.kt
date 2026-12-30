@@ -15,7 +15,6 @@ import why.nully.cry.client.graphics.rendering.*
 
 internal object WorldRenderer {
  private val key=RenderStateDataKey.create<Frame3D> { "aperture:world_geometry" }
- // Developer smoke scene at a fixed world position, never a normal gameplay feature.
  private val probeOrigin=System.getProperty("aperture.debug.world3d")?.let { raw ->
   val parts=raw.split(',')
   if (parts.size!=3) return@let null
@@ -42,7 +41,6 @@ internal object WorldRenderer {
   }
  }
 
- // Vanilla owns transforms, buffer flushing, depth testing and transparent render stages.
  @JvmName("submit")
  internal fun submit(frame:Frame3D,stack:PoseStack,collector:SubmitNodeCollector) {
   if (frame.quads.isNotEmpty()) collector.submitCustomGeometry(stack,RenderTypes.debugQuads()) { pose,out ->

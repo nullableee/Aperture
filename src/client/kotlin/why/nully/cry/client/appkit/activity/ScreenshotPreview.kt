@@ -23,8 +23,7 @@ object ScreenshotPreview {
  private class Callback(private val next:Consumer<Component>,val ticket:ScreenshotPreviewBuffer.Ticket):Consumer<Component> {
   override fun accept(message:Component)=next.accept(message)
  }
-
- // Invoked only by vanilla's ordinary screenshot entry point; all chat feedback is forwarded unchanged.
+ 
  @JvmStatic fun wrap(callback:Consumer<Component>):Consumer<Component> {
   if (keyContext.get()!=true) return callback
   return try {
@@ -33,8 +32,6 @@ object ScreenshotPreview {
   } catch (_:Exception) { callback }
  }
 
- // The vanilla IO worker calls this only after the existing image was successfully written.
- // The image is borrowed synchronously, never retained or closed by Aperture.
  @JvmStatic fun saved(callback:Consumer<Component>,image:NativeImage) {
   val request=(callback as? Callback)?.ticket ?: return
   if (!buffer.accepts(request,System.nanoTime())) return
@@ -42,7 +39,6 @@ object ScreenshotPreview {
    val thumbnail=ScreenshotThumbnail.sample("screenshot:"+request.sequence,image.width,image.height,image::getPixel) ?: return
    buffer.publish(request,thumbnail,System.nanoTime())
   } catch (_:Exception) {
-   // A preview failure must never interfere with the vanilla screenshot.
   }
  }
 

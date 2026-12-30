@@ -84,7 +84,6 @@ publishing {
  }
 }
 
-// Exercise the client renderer on the actual pinned game classpath; no window or world needed.
 val checkWorldRender=tasks.register<JavaExec>("checkWorldRender") {
  group="verification"
  dependsOn("clientClasses")
@@ -112,4 +111,11 @@ val checkAppearanceMigration=tasks.register<JavaExec>("checkAppearanceMigration"
  mainClass.set(layout.projectDirectory.file("tests/AppearanceMigrationProbe.java").asFile.absolutePath)
  workingDir=layout.buildDirectory.get().asFile
 }
-tasks.named("check") { dependsOn(checkWorldRender,checkModuleToggle,checkAppearanceMigration) }
+val checkSystemAppearance=tasks.register<JavaExec>("checkSystemAppearance") {
+ group="verification"
+ dependsOn("clientClasses")
+ classpath=sourceSets["client"].runtimeClasspath
+ mainClass.set(layout.projectDirectory.file("tests/SystemAppearanceProbe.java").asFile.absolutePath)
+ workingDir=layout.buildDirectory.get().asFile
+}
+tasks.named("check") { dependsOn(checkWorldRender,checkModuleToggle,checkAppearanceMigration,checkSystemAppearance) }

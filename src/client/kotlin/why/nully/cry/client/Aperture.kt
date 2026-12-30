@@ -5,6 +5,7 @@ import why.nully.cry.client.graphics.rendering.world.SpatialControlInput
 import java.lang.invoke.MethodHandles
 import meteordevelopment.orbit.EventBus
 import meteordevelopment.orbit.IEventBus
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.loader.api.FabricLoader
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents
@@ -55,6 +56,7 @@ enum class Aperture {
   functions.initialize()
   config.load(functions.all)
   AppearanceStore.load()
+  ClientLifecycleEvents.CLIENT_STOPPING.register { AppearanceStore.close() }
   WorldRenderer.install(eventBus)
   SpatialControlInput.install()
   ScreenEvents.BEFORE_INIT.register { _,screen,_,_ ->
@@ -70,6 +72,7 @@ enum class Aperture {
 
  fun tick() {
   if (!started) return
+  AppearanceStore.poll()
   val client=Minecraft.getInstance()
   if (!AppearanceStore.configured && client.isGameLoadFinished() && client.gui.overlay()==null) {
    val title=client.gui.screen() as? TitleScreen

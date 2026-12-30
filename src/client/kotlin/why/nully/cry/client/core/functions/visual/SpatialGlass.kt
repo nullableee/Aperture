@@ -42,9 +42,11 @@ class SpatialGlass:Function("Spatial Glass",Category.visual,"Place spatial glass
 
  private fun island()=Aperture.instance.functions[DynamicIsland::class.java]
 
- private fun state(island:DynamicIsland?)=SpatialControlState(
-  island?.enabled==true,AppearanceStore.current==Appearance.light,island?.screenshotPreviewEnabled==true,island!=null
- )
+ private fun state(island:DynamicIsland?):SpatialControlState {
+  val preference=AppearanceStore.preference
+  return SpatialControlState(island?.enabled==true,preference.resolve(AppearanceStore.systemAppearance)==Appearance.light,
+   island?.screenshotPreviewEnabled==true,island!=null,preference)
+ }
 
  @EventHandler private fun render(event:EventRender3D) {
   val current=session
@@ -65,10 +67,9 @@ class SpatialGlass:Function("Spatial Glass",Category.visual,"Place spatial glass
     SpatialControlsLayout.forward(event.cameraYaw,event.cameraPitch))?.tile?.takeIf(currentState::available)
   } else null
   val complete=SpatialControlsLayout.drawPanel(event.canvas,mesh,currentState,hover)
-  visible=if (complete && hover!=null) VisibleSpatialTile(current,mesh.anchor,size,hover,currentState.active(hover),System.nanoTime()) else null
+  visible=if (complete && hover!=null) VisibleSpatialTile(current,mesh.anchor,size,hover,currentState.active(hover),System.nanoTime(),currentState.appearancePreference) else null
  }
 
- /** Called once for a fresh attack press, never from frame extraction. */
  internal fun activateControl(client:Minecraft,player:LocalPlayer):Boolean {
   if (!enabled || content.value!="controls") return false
   val current=session ?: return false
@@ -79,7 +80,7 @@ class SpatialGlass:Function("Spatial Glass",Category.visual,"Place spatial glass
    !SpatialControlInput.canInteract(client,player,level)) return false
   val island=island()
   val currentState=state(island)
-  if (!currentState.available(frame.tile) || currentState.active(frame.tile)!=frame.active) return false
+  if (!frame.matchesState(currentState)) return false
   val camera=client.gameRenderer.mainCamera()
   val forward=camera.forwardVector()
   val visualHit=SpatialControlInput.visibleHit(level,player,frame.anchor,size.toDouble(),camera.position(),
@@ -87,12 +88,11 @@ class SpatialGlass:Function("Spatial Glass",Category.visual,"Place spatial glass
   if (visualHit?.tile!=frame.tile) return false
   val currentHit=SpatialControlInput.visibleHit(level,player,frame.anchor,size.toDouble(),player.eyePosition,player.getViewVector(1f))
   if (currentHit?.tile!=frame.tile) return false
-  // Invalidate the snapshot before applying a local action; do not activate again on stale state.
   visible=null
   try {
    SpatialControlActions(
     island={ island?.toggle() },
-    appearance={ AppearanceStore.choose(if (AppearanceStore.current==Appearance.light) Appearance.dark else Appearance.light) },
+    appearance={ AppearanceStore.choose(currentState.appearancePreference.next()) },
     screenshot={ island?.toggleScreenshotPreview() }
    ).perform(frame.tile)
   } catch (error:Exception) {

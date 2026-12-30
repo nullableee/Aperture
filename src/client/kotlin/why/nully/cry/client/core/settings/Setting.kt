@@ -7,7 +7,8 @@ sealed class Setting<T> protected constructor(val id:String,val label:String,val
  @Volatile private var entry=default
  internal var visibility:()->Boolean={ true }
  val visible:Boolean get()=visibility()
- var value:T
+ internal open val storedWithModule:Boolean get()=true
+ open var value:T
   get()=entry
   set(value) { entry=normalize(value) }
 

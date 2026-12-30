@@ -21,7 +21,6 @@ import why.nully.cry.client.core.functions.Function
 import why.nully.cry.client.core.functions.ui.ClickGui
 import why.nully.cry.client.core.settings.Setting
 
-/** Owns Spotlight text editing, result navigation, utility commands and search view state. */
 internal class ClickGuiSearchController(
  font:Font,
  private val view:ClickGuiView,

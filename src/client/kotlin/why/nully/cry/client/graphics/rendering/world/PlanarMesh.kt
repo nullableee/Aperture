@@ -6,11 +6,6 @@ internal data class PlanePoint(val x:Double,val y:Double)
 internal data class PaintRegion<T>(val outline:List<PlanePoint>,val paint:T)
 internal data class PlanarQuad<T>(val a:PlanePoint,val b:PlanePoint,val c:PlanePoint,val d:PlanePoint,val paint:T)
 
-/**
- * Partition coplanar outlines by horizontal bands. The topmost covering region owns each cell.
- * Adjacent bands with identical boundary edges and paint are coalesced into one trapezoid.
- * Shared boundaries stay collinear and interiors disjoint, regardless of quad sorting order.
- */
 internal object PlanarMesh {
  private const val EPS=1e-10
 
@@ -41,7 +36,6 @@ internal object PlanarMesh {
     if (abs(a.y-b.y)>EPS) edges+=Edge(a,b,layer,edges.size)
    }
   }
-  // Also cut at crossing edges so their order is constant inside each band.
   for(i in edges.indices) for(j in i+1 until edges.size) {
    val a=edges[i];val b=edges[j]
    val from=max(a.low,b.low);val to=min(a.high,b.high)
@@ -68,8 +62,6 @@ internal object PlanarMesh {
     if (right.mid-left.mid<=EPS) continue
     val owner=inside.indexOfLast { it }
     if (owner<0) continue
-    // Reuse a span only while both exact contours and its paint remain unchanged.
-    // Unrelated icon vertices then cannot subdivide the rest of the panel.
     val key=SpanKey(owner,left.edge.id,right.edge.id)
     val span=previous[key]?.also { it.top=top } ?: Span(owner,left.edge,right.edge,bottom,top).also { spans+=it }
     current[key]=span
@@ -77,14 +69,12 @@ internal object PlanarMesh {
    previous=current
   }
   return spans.map { s ->
-   // A contour crossing can coincide at an endpoint. Clamp minute round-off there only.
    val lb=min(s.left.x(s.bottom),s.right.x(s.bottom));val rb=max(s.left.x(s.bottom),s.right.x(s.bottom))
    val lt=min(s.left.x(s.top),s.right.x(s.top));val rt=max(s.left.x(s.top),s.right.x(s.top))
    PlanarQuad(PlanePoint(lb,s.bottom),PlanePoint(rb,s.bottom),PlanePoint(rt,s.top),PlanePoint(lt,s.top),regions[s.owner].paint)
   }
  }
 
- /** Composite straight ARGB foreground over straight ARGB background, once in premultiplied space. */
  fun over(foreground:Int,background:Int):Int {
   val f=(foreground ushr 24)/255.0
   val b=(background ushr 24)/255.0

@@ -7,8 +7,6 @@ import kotlin.math.roundToInt
 
 internal object ScreenshotThumbnail {
  private const val side=256
-
- // Samples only a bounded thumbnail from the existing vanilla image.
  fun sample(id:String,width:Int,height:Int,pixel:(Int,Int)->Int):MediaArtwork? {
   if (width<=0 || height<=0) return null
   val scale=min(1.0,side.toDouble()/max(width,height))

@@ -1,4 +1,3 @@
-// Runs via ./gradlew checkWorldRender. No GPU, display, network or saved world.
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.ArrayList;
@@ -24,6 +23,7 @@ import why.nully.cry.client.graphics.rendering.world.SpatialControlActions;
 import why.nully.cry.client.graphics.rendering.world.SpatialGlassSession;
 import why.nully.cry.client.graphics.rendering.world.SpatialGlassAnchor;
 import why.nully.cry.client.core.functions.visual.SpatialGlass;
+import why.nully.cry.client.core.config.AppearancePreference;
 
 class WorldRenderProbe {
  static int checks;
@@ -177,6 +177,9 @@ class WorldRenderProbe {
   router.perform(SpatialTile.screenshot);expect(java.util.Arrays.equals(actions,new int[]{1,1,1}),"screenshot action only");
   var state=new SpatialControlState(true,false,true,true);
   expect(state.active(SpatialTile.island) && !state.active(SpatialTile.appearance) && state.active(SpatialTile.screenshot),"state maps real toggles");
+  var automatic=new SpatialControlState(true,false,true,true,AppearancePreference.system);
+  var systemFrameTarget=new VisibleSpatialTile(session,anchor,1f,SpatialTile.appearance,false,100,AppearancePreference.system);
+  expect(systemFrameTarget.matchesState(automatic) && !systemFrameTarget.matchesState(state),"same effective color cannot activate stale appearance mode");
   var unavailable=new SpatialControlState(false,false,false,false);
   expect(!unavailable.available(SpatialTile.island) && unavailable.available(SpatialTile.appearance) && !unavailable.available(SpatialTile.screenshot),"disabled tile cannot activate");
   var mesh=new SpatialGlassMesh(anchor,1,1);
@@ -193,6 +196,9 @@ class WorldRenderProbe {
   var oblique=Render3D.Companion.extract(CAMERA,c->{layout.drawPanel(c,obliqueMesh,state,null);return Unit.INSTANCE;});
   verifyTiling(controlFrame,anchor,1);
   verifyTiling(lightFrame,anchor,1);
+  var automaticFrame=Render3D.Companion.extract(CAMERA,c->{layout.drawPanel(c,mesh,automatic,null);return Unit.INSTANCE;});
+  expect(automaticFrame.getQuads().size()<=1400 && !automaticFrame.getQuads().equals(plainFrame.getQuads()),"System uses distinct bounded desktop glyph even when OS is dark");
+  verifyTiling(automaticFrame,anchor,1);
   expect(lightFrame.getQuads().size()<=1400 && oblique.getQuads().size()<=1400,"bounded light and oblique geometry");
   verifyTiling(oblique,obliqueAnchor,1.3);
   System.out.println("Spatial composite: "+controlFrame.getQuads().size()+" dark, "+lightFrame.getQuads().size()+" light quads");
@@ -208,7 +214,6 @@ class WorldRenderProbe {
  }
  static double cross(double[] a,double[] b,double[] c){return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);}
  static void verifyTiling(Frame3D frame,SpatialGlassAnchor anchor,double scale) {
-  // Project exactly the submitted float vertices, not a second geometry implementation.
   var polygons=new ArrayList<double[][]>();var levels=new ArrayList<Double>();double area=0;boolean valid=true;
   for(var q:frame.getQuads()) {
    var a=project(q.getA(),anchor);var b=project(q.getB(),anchor);
@@ -221,8 +226,6 @@ class WorldRenderProbe {
   expect(valid,"native quad triangulation non-inverted");
   double intended=(1.88*1.14-(4-Math.PI)*.205*.205)*scale*scale;
   expect(Math.abs(area-intended)<.002*scale*scale,"whole silhouette area preserved, no double-covered layers");
-  // For every band between projected vertices, compare horizontal interiors. Any diagonal
-  // overlay or hole produces an overlap/gap in this test, regardless of sorting order.
   levels.sort(Double::compare);
   var ys=new ArrayList<Double>();
   for(double y:levels) if(ys.isEmpty() || y-ys.getLast()>1e-5) ys.add(y);
@@ -267,7 +270,6 @@ class WorldRenderProbe {
   double base=cells.stream().filter(q->q.getPaint().equals("base")).mapToDouble(WorldRenderProbe::polygonArea).sum();
   double over=cells.stream().filter(q->q.getPaint().equals("overlay")).mapToDouble(WorldRenderProbe::polygonArea).sum();
   expect(near(base,3)&&near(over,4),"overlapping source regions partition with topmost ownership");
-  // Rotated edges cross inside the bands, not merely at input vertices.
   var diamond=List.of(new PlanePoint(1,-.5),new PlanePoint(2.5,1),new PlanePoint(1,2.5),new PlanePoint(-.5,1));
   var crossed=compositor.compose(List.of(new PaintRegion<>(rectangle(0,0,2,2),"base"),new PaintRegion<>(diamond,"overlay")));
   double visibleBase=crossed.stream().filter(q->q.getPaint().equals("base")).mapToDouble(WorldRenderProbe::polygonArea).sum();
@@ -306,7 +308,6 @@ class WorldRenderProbe {
    expect(!c.quad(A,B,E,D,C),"cap includes all materials");return Unit.INSTANCE;
   });
   expect(next.getLines().size()==Render3D.MAX_PRIMITIVES && frame.getLines().size()==2,"independent frames");
-  // Exercise vanilla submit storage, deferred transforms, both classic and improved transparency sorting paths.
   for(boolean improved:new boolean[]{false,true}){
    var storage=new SubmitNodeStorage();storage.setUseImprovedTransparency(improved);
    var pose=new PoseStack();pose.translate(2f,-1f,4f);

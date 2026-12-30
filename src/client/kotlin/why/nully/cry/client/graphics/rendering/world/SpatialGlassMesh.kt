@@ -5,7 +5,6 @@ import why.nully.cry.client.graphics.rendering.Render3D
 import java.lang.ref.WeakReference
 import kotlin.math.*
 
-/** A single placement, scoped by identity to the level in which the user activated it. */
 internal class SpatialGlassSession<L:Any>(level:L) {
  private val levelRef=WeakReference(level)
  private var placement:SpatialGlassAnchor?=null
@@ -36,7 +35,6 @@ internal data class SpatialGlassAnchor(val center:Vec3,val right:Vec3,val up:Vec
    val y=Math.toRadians(yaw.toDouble())
    val p=Math.toRadians(pitch.toDouble())
    val forward=Vec3(-sin(y)*cos(p),-sin(p),cos(y)*cos(p))
-   // Yaw stays defined even when the camera is looking directly up/down.
    val right=Vec3(-cos(y),0.0,-sin(y))
    val up=right.cross(forward)
    return SpatialGlassAnchor(camera.add(forward.scale(2.8)),right,up,forward.scale(-1.0))
@@ -44,16 +42,10 @@ internal data class SpatialGlassAnchor(val center:Vec3,val right:Vec3,val up:Vec
  }
 }
 
-/**
- * Spatial tinted glass approximation. A connected, slightly beveled mesh with interpolated vertex
- * colors; no framebuffer sampling or refraction. Mesh lives in world coordinates and remains
- * depth-tested with vanilla translucent geometry.
- */
 internal class SpatialGlassMesh(val anchor:SpatialGlassAnchor,val scale:Double,private val opacity:Double) {
  internal data class Corner(val position:Vec3,val color:Int)
  internal data class Face(val a:Corner,val b:Corner,val c:Corner,val d:Corner)
 
- // Transparent feather, outer wall, polished edge, soft inner bevel, face.
  private val rings=listOf(
   ring(0.0,0.0,scale,opacity,0),
   ring(.006,.002,scale,opacity,1),
@@ -105,7 +97,6 @@ internal class SpatialGlassMesh(val anchor:SpatialGlassAnchor,val scale:Double,p
   internal const val CORE_INSET=.068
   internal const val CORE_Z=.024
 
-  // Shared perimeter: rim and control-face tessellation use exactly the same boundary.
   internal fun outline(inset:Double):List<PlanePoint> = buildList {
    val r=radius-inset
    for (corner in 0..3) {
@@ -123,7 +114,6 @@ internal class SpatialGlassMesh(val anchor:SpatialGlassAnchor,val scale:Double,p
   val light=((y/halfHeight+1.0)*.5).coerceIn(0.0,1.0)
   val left=((1.0-x/halfWidth)*.5).coerceIn(0.0,1.0)
   val sheen=(.12+.74*light+.14*left).coerceIn(0.0,1.0)
-  // Low saturation, a dark neutral body and a faint silver upper edge.
   val (gray,alpha)=when (band) {
    0 -> 160.0 to 0.0
    1 -> (106.0+94.0*sheen) to (.42+.18*sheen)

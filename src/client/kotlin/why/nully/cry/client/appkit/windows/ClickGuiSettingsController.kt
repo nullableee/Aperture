@@ -45,13 +45,12 @@ internal class ChoiceMenuSelection {
 
  fun confirm(value:ChoiceSetting,id:String):Boolean? {
   if (setting!==value || !value.visible || value.options.none { it.id==id }) return null
-  val changed=value.value!=id
-  if (changed) value.value=id
-  return changed
+  val previous=value.value
+  if (previous!=id) value.value=id
+  return value.value!=previous
  }
 }
 
-/** Owns the settings dialog, modal focus, slider transactions and nested choice popup. */
 internal class ClickGuiSettingsController(
  private val view:ClickGuiView,
  private val bindings:ClickGuiBindingController

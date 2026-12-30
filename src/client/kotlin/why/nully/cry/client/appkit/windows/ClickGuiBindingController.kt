@@ -6,7 +6,6 @@ import net.minecraft.network.chat.Component
 import why.nully.cry.client.core.bindings.FunctionBindings
 import why.nully.cry.client.core.functions.Function
 
-/** Owns binding labels and the keyboard/mouse capture state for the control window. */
 internal class ClickGuiBindingController(
  entries:List<Function>,
  private val bindings:FunctionBindings,

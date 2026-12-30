@@ -1,4 +1,3 @@
-// Headless lifecycle check using the actual Orbit bus, not a game client.
 import meteordevelopment.orbit.EventBus;
 import meteordevelopment.orbit.EventHandler;
 import meteordevelopment.orbit.IEventBus;

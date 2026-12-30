@@ -12,15 +12,15 @@ Requires JDK 25.
 
 ## First launch and appearance
 
-On the first visit to the Minecraft title screen, Aperture displays a Setup Assistant with a preview of the light and dark appearances. Choose one and continue. The selection applies to all Aperture UI, including Spotlight, module settings and Dynamic Island. The native Minecraft UI is unchanged.
+On the first visit to the Minecraft title screen, Aperture displays a Setup Assistant with **System**, **Dark** and **Light** appearances. System is selected by default for a fresh installation and follows the desktop appearance. The choice applies to all Aperture UI, including Spotlight, module settings and Dynamic Island; native Minecraft and OS settings are unchanged. To change it later, open the Dynamic Island module's settings in Spotlight and choose **Appearance (all Aperture UI)**. The value indicates the selected preference, not the current effective color.
 
-The assistant saves only the appearance in `conf.cfg` inside the current game directory (`run/conf.cfg` for the development client):
+The assistant saves only the appearance preference in `config/aperture/conf.cfg` inside the current game directory (`run/config/aperture/conf.cfg` for the development client):
 
 ```json
-{"theme":"dark"}
+{"theme":"system"}
 ```
 
-The available values are `light` and `dark`. The file is created when the choice is confirmed; a missing or invalid file triggers Setup Assistant on the next launch. Edit the file while the client is closed to change the theme, or remove it to repeat initial setup.
+The available values are `system`, `dark` and `light`. Existing explicit choices are preserved, including through migration from a legacy `conf.cfg` in the game directory; the old file is not deleted. In System mode, bounded background reads check the XDG desktop portal (with GNOME/KDE fallbacks), macOS appearance preference or Windows app color-mode registry value every four seconds. If detection is unavailable, the last known appearance is retained (dark before the first successful reading). Explicit modes always override desktop changes. A missing or invalid preferred-theme file will trigger Setup Assistant if no valid legacy preference can be migrated.
 
 ## 2D rendering
 
