@@ -173,7 +173,7 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
   ensureOpen()
   val x=dx+item.x
   val y=dy+item.y
-  if (!visible(x,y,item.width,item.height) || !item.radius.isFinite() || !item.power.isFinite()) return
+  if (item.material.opacity<=0f || !visible(x,y,item.width,item.height) || !item.radius.isFinite() || !item.power.isFinite()) return
   val moved=if (dx==0f && dy==0f) item else item.copy(x=x,y=y)
   commands.add(Glass(bounds,moved))
   hasGlass=true
@@ -243,9 +243,22 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
 
  private fun ensureOpen() { check(open && Thread.currentThread()===owner) { "Canvas is only valid inside its render event" } }
 
+ private fun readsBackdrop(queued:List<Command>,start:Int):Boolean {
+  for (i in start until queued.size) when (queued[i]) {
+   is Glass -> return true
+   Backdrop,is PresentationBlur,is Genie -> return false
+   else -> {}
+  }
+  return false
+ }
+
  private fun renderCommands(target:RenderTarget,queued:List<Command>,glass:Boolean) {
-  var active=glass
-  if (active) GlassRenderer.beginFrame(target)
+  fun capture(start:Int):Boolean {
+   if (!glass || !readsBackdrop(queued,start)) return false
+   GlassRenderer.beginFrame(target)
+   return true
+  }
+  var active=capture(0)
   try {
    for ((index,command) in queued.withIndex()) when (command) {
     is Liquids -> LiquidBatch.draw(target,width,height,command.items,command.clip)
@@ -255,20 +268,18 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
     is Text -> MsdfBatch.draw(target,width,height,command.face,command.runs,command.clip)
     is Glass -> GlassRenderer.draw(target,width,height,command.item,command.clip)
     Backdrop -> {
-     if (glass && queued.subList(index+1,queued.size).any { it is Glass }) {
-      if (active) GlassRenderer.endFrame()
-      GlassRenderer.beginFrame(target);active=true
-     }
+     if (active) GlassRenderer.endFrame()
+     active=capture(index+1)
     }
     is PresentationBlur -> {
      if (active) { GlassRenderer.endFrame();active=false }
      PresentationBlurRenderer.draw(target,width,height,command.clip,command.step) { image -> renderCommands(image,command.contents,command.glass) }
-     if (glass && queued.subList(index+1,queued.size).any { it is Glass }) { GlassRenderer.beginFrame(target);active=true }
+     active=capture(index+1)
     }
     is Genie -> {
      if (active) { GlassRenderer.endFrame();active=false }
      GenieRenderer.draw(target,width,height,command.item,command.clip) { image -> renderCommands(image,command.contents,command.glass) }
-     if (glass && queued.subList(index+1,queued.size).any { it is Glass }) { GlassRenderer.beginFrame(target);active=true }
+     active=capture(index+1)
     }
    }
   } finally { if (active) GlassRenderer.endFrame() }

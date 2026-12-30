@@ -102,7 +102,8 @@ object GlassRenderer {
  }
 
  private fun backdrop(encoder:CommandEncoder,clear:GpuTextureView,plan:GlassBlurPlan):GpuTextureView {
-  if (plan==blurPlan) return checkNotNull(blurred)
+  if (plan.levels==0) return clear
+  if (plan.sameKernel(blurPlan)) return checkNotNull(blurred)
   var input=clear
   for (i in 0 until plan.levels) {
    val next=checkNotNull(pyramid[i].colorTextureView)
@@ -169,7 +170,7 @@ object GlassRenderer {
   while (start<data.size) {
    val plan=data[start].first
    var end=start+1
-   while (end<data.size && data[end].first==plan) end++
+   while (end<data.size && plan.sameKernel(data[end].first)) end++
    val soft=backdrop(encoder,clear,plan)
    encoder.createRenderPass(panelLabel,targetLayout,dest,Optional.empty()).use { pass ->
     pass.setPipeline(pipeline)

@@ -1,6 +1,8 @@
 package why.nully.cry.client.graphics.materials
 
 internal data class GlassBlurPlan(val levels:Int,val blend:Float,val weight:Float) {
+ fun sameKernel(other:GlassBlurPlan?)=other!=null && levels==other.levels && blend==other.blend
+
  companion object {
   const val MAX_LEVELS=5
   fun of(strength:Float,available:Int):GlassBlurPlan {
