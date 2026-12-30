@@ -65,10 +65,7 @@ internal object SettingsControls {
   val y=middle(r)
   val x=start+span*t
   val radius=sliderInset(r)
-  val glass=f.colors.choiceGlass
-  f.glass(r,radius,glass.copy(opacity=glass.opacity*alpha))
-  f.fill(r,radius,opacity(blend(f.colors.controlWell,f.colors.controlWellHot,hover),alpha*.4f))
-  f.stroke(r,radius,min(.45f,r.h*.05f),opacity(f.colors.controlStroke,alpha))
+  surface(f,r,radius,hover,alpha)
   val rail=PanelRect(start,y-railH*.5f,span,railH)
   f.fill(rail,railH*.5f,opacity(blend(f.colors.controlTrack,f.colors.controlWellHot,hover*0.22f),alpha))
   if (t>0f) {
@@ -91,12 +88,15 @@ internal object SettingsControls {
   }
  }
 
- private fun button(f:ClickGuiFrame,r:PanelRect,hot:Float,ink:Int) {
-  val radius=min(4f,r.h*0.26f)
-  val a=(ink ushr 24)/255f
-  f.fill(r,radius,opacity(blend(f.colors.controlWell,f.colors.controlWellHot,unit(hot)),a))
-  f.stroke(r,radius,min(0.45f,r.h*0.05f),opacity(f.colors.controlStroke,a))
+ private fun surface(f:ClickGuiFrame,r:PanelRect,radius:Float,hot:Float,alpha:Float) {
+  val style=f.colors.choiceGlass
+  val m=min(r.w,r.h)
+  f.glass(r,radius,style.copy(opacity=style.opacity*alpha,refraction=min(style.refraction,m*.25f),bevel=min(style.bevel,m*.32f)))
+  f.fill(r,radius,opacity(blend(f.colors.controlWell,f.colors.controlWellHot,unit(hot)),alpha*.4f))
+  f.stroke(r,radius,min(.45f,m*.05f),opacity(f.colors.controlStroke,alpha))
  }
+
+ private fun button(f:ClickGuiFrame,r:PanelRect,hot:Float,ink:Int)=surface(f,r,min(5f,min(r.w,r.h)*.32f),hot,(ink ushr 24)/255f)
 
  fun shortcut(f:ClickGuiFrame,r:PanelRect,label:String,hot:Float,ink:Int=f.colors.ink) {
   if (!valid(r)) return

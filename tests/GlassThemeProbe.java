@@ -1,4 +1,11 @@
 import java.util.List;
+import java.util.ArrayList;
+import why.nully.cry.client.appkit.views.SetupAssistantView;
+import why.nully.cry.client.appkit.views.SetupLabels;
+import why.nully.cry.client.appkit.views.SetupStage;
+import why.nully.cry.client.core.config.AppearancePreference;
+import why.nully.cry.client.graphics.materials.GlassDraw;
+import why.nully.cry.client.graphics.rendering.Render2D;
 import why.nully.cry.client.appkit.views.GuiPalette;
 import why.nully.cry.client.core.config.Appearance;
 import why.nully.cry.client.core.config.GlassPreference;
@@ -15,8 +22,38 @@ class GlassThemeProbe {
  static List<GlassMaterial> materials(GuiPalette palette) {
   return List.of(palette.getPaletteGlass(),palette.getPillGlass(),palette.getModalGlass(),palette.getChoiceGlass());
  }
+ static void preview(Appearance appearance,GlassPreference chosen) throws Exception {
+  var theme=appearance==Appearance.dark?AppearancePreference.dark:AppearancePreference.light;
+  var setup=new SetupAssistantView(theme,chosen,appearance);
+  var labels=new SetupLabels("Appearance","Choose","System","Light","Dark","Continue","Error","Preview","Material","Choose","Frosted","Liquid","Back","Done","Step 2","Blur","Choose");
+  setup.switchStage(SetupStage.material);
+  setup.frame(640,360,-1,-1,theme,chosen,.75f,false,appearance);
+  var canvas=new Render2D(640,360,1);
+  setup.paint(canvas,labels,null,false);
+  var commands=Render2D.class.getDeclaredField("commands");commands.setAccessible(true);
+  int captures=0;
+  var lenses=new ArrayList<GlassDraw>();
+  for(var cmd:(List<?>)commands.get(canvas)) switch(cmd.getClass().getSimpleName()) {
+   case "Backdrop" -> captures++;
+   case "Glass" -> {
+    expect(captures==1,"setup choices share one prepared scene");
+    var item=cmd.getClass().getDeclaredField("item");item.setAccessible(true);
+    lenses.add((GlassDraw)item.get(cmd));
+   }
+  }
+  expect(captures==1 && lenses.size()==2,"one capture for two preview materials");
+  var modes=List.of(GlassPreference.frosted,GlassPreference.liquid);
+  for(int n=0;n<modes.size();n++) {
+   var draw=lenses.get(n);
+   var panel=GuiPalette.Companion.of(appearance,modes.get(n)).getPaletteGlass();
+   var m=draw.getMaterial();
+   expect(m.getTint()==panel.getTint() && m.getRefraction()==panel.getRefraction() && m.getFresnel()==panel.getFresnel(),"preview follows actual Spotlight material");
+   expect(draw.getBlurMultiplier()!=null && draw.getBlurMultiplier()==.75f,"preview respects draft blur");
+  }
+ }
  public static void main(String[] args) throws Exception {
   for(var appearance:Appearance.values()) {
+   for(var chosen:GlassPreference.values()) preview(appearance,chosen);
    var frosted=GuiPalette.Companion.of(appearance,GlassPreference.frosted);
    var liquid=GuiPalette.Companion.of(appearance,GlassPreference.liquid);
    expect(frosted!=liquid && frosted.getInk()==liquid.getInk(),"appearance colors independent of glass");

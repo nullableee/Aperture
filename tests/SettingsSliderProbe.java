@@ -28,6 +28,31 @@ class SettingsSliderProbe {
   commands.setAccessible(true);
   return (List<?>)commands.get(canvas);
  }
+ static void compact(GlassPreference mode,Appearance appearance) throws Exception {
+  var palette=GuiPalette.Companion.of(appearance,mode);
+  var frame=new ClickGuiFrame(0,0,1,.5f,MsdfFace.regular,false,palette);
+  var first=new PanelRect(10,12,80,16);
+  var second=new PanelRect(10,32,80,16);
+  SettingsControls.INSTANCE.shortcut(frame,first,"F1",0,0x80abcdef);
+  SettingsControls.INSTANCE.choice(frame,second,"Default",1,0x80abcdef);
+  var canvas=new Render2D(150,100,1);
+  frame.paint(canvas);
+  var field=Render2D.class.getDeclaredField("commands");field.setAccessible(true);
+  int wells=0;
+  for(var cmd:(List<?>)field.get(canvas)) switch(cmd.getClass().getSimpleName()) {
+   case "Backdrop" -> throw new AssertionError("a compact control requested its own backdrop");
+   case "Glass" -> {
+    var item=cmd.getClass().getDeclaredField("item");item.setAccessible(true);
+    var draw=(GlassDraw)item.get(cmd);
+    expect(near(draw.getWidth(),80) && near(draw.getHeight(),16) && near(draw.getY(),wells==0?12:32),"compact surface follows original control");
+    var m=draw.getMaterial();
+    expect(m.getTint()==palette.getChoiceGlass().getTint() && near(m.getOpacity(),.5f*128/255),"compact surface keeps themed tint and fade");
+    expect((m.getRefraction()>0)==(mode==GlassPreference.liquid) && m.getRefraction()<=4 && m.getBevel()<=16*.32f && draw.getBlurMultiplier()==null,"compact optics stay in bounds and follow global blur");
+    wells++;
+   }
+  }
+  expect(wells==2,"choice and shortcut both have a surface");
+ }
  static List<LiquidDraw> lenses(SliderThumbPose pose,float fraction,float alpha,int ink) throws Exception {
   var items=new ArrayList<LiquidDraw>();
   for(Object command:draws(pose,fraction,alpha,ink,GlassPreference.liquid)) if(command.getClass().getSimpleName().equals("Liquids")) {
@@ -43,6 +68,7 @@ class SettingsSliderProbe {
   }
   expect(SettingsControls.INSTANCE.fraction(r,Float.NaN)==0,"invalid pointer rejected");
   for(var mode:GlassPreference.values()) {
+   for(var appearance:Appearance.values()) compact(mode,appearance);
    var layers=draws(new SliderThumbPose(1,.7f),.5f,.5f,0x803279bd,mode);
    var types=layers.stream().map(it->it.getClass().getSimpleName()).toList();
    expect(types.indexOf("Glass")>=0 && types.indexOf("Glass")<types.lastIndexOf("Solids") && types.lastIndexOf("Solids")<types.indexOf("Liquids"),"settings glass well is below track and active thumb");

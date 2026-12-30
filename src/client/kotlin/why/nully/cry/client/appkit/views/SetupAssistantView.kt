@@ -150,6 +150,8 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
    option(f,SetupTarget.dark,178f,true,labels.dark,labels.preview,choices.getValue(SetupTarget.dark).progress,title,subtle,focus)
    option(f,SetupTarget.light,331f,false,labels.light,labels.preview,choices.getValue(SetupTarget.light).progress,title,subtle,focus)
   } else if (!last) {
+   glassScene(f,25f);glassScene(f,255f)
+   f.canvas.refreshBackdrop()
    glassOption(f,SetupTarget.frosted,25f,labels.frosted,choices.getValue(SetupTarget.frosted).progress,title,subtle,focus)
    glassOption(f,SetupTarget.liquid,255f,labels.liquid,choices.getValue(SetupTarget.liquid).progress,title,subtle,focus)
   } else blurOption(f,dark,title,subtle,focus)
@@ -219,34 +221,27 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
   }
  }
 
- private fun glassOption(f:Surface,target:SetupTarget,x:Float,label:String,progress:Float,title:Int,subtle:Int,focus:SetupTarget?) {
-  val active=progress.coerceIn(0f,1f)
-  if (hovered==target) f.fill(x,99f,213f,110f,9f,0x119091a0)
-  f.stroke(x+0.5f,99.5f,212f,89f,8f,1.1f,blend(0x446e778b,0xff1683ff.toInt(),active))
-  if (focus==target) f.stroke(x-2f,97f,217f,94f,10f,1f,0xff74b7ff.toInt())
+ private fun glassScene(f:Surface,x:Float) {
   val px=x+4f;val py=103f
   f.gradient(px,py,205f,82f,5f,0xff2e4365.toInt(),0xff6c668b.toInt(),0xff23354c.toInt(),0xff41687d.toInt())
   f.circle(px+40f,py+26f,17f,0xff8babce.toInt())
   f.fill(px+68f,py+12f,17f,56f,7f,0xff769eae.toInt())
   f.fill(px+96f,py+15f,25f,52f,10f,0xffc7adc9.toInt())
   f.circle(px+161f,py+51f,20f,0xff7299c1.toInt())
-  val bx=px+26f;val by=py+13f
-  val liquid=target==SetupTarget.liquid
-  if (liquid) {
-   f.shadow(bx,by,153f,56f,20f,5f,0x55101527)
-   f.gradient(bx,by,153f,56f,20f,0x75b4cced,0x55cdd5eb,0x442d527b,0x77809ebd)
-   f.stroke(bx,by,153f,56f,20f,1f,0x99deecff.toInt())
-   f.stroke(bx+1.5f,by+1.5f,150f,53f,19f,0.55f,0x669ec8f4)
-   f.gradient(bx+7f,by+4f,139f,7f,6f,0x66ffffff,0x11ffffff,0x00ffffff,0x22ffffff)
-   f.gradient(bx+7f,by+45f,139f,6f,5f,0x0016233d,0x0016233d,0x55233051,0x3316233d)
-  } else {
-   f.shadow(bx,by,153f,56f,20f,4f,0x33101527)
-   f.gradient(bx,by,153f,56f,20f,0xf2a4b4c7.toInt(),0xf2b6b4c7.toInt(),0xf28c9aaf.toInt(),0xf29aafc0.toInt())
-   f.stroke(bx,by,153f,56f,20f,0.6f,0x55e6e9f4)
-  }
-  f.arc(px+62f,py+39f,5f,1.1f,0f,6.283f,0xeef7fbff.toInt())
-  f.line(px+65.5f,py+42.5f,px+69f,py+46f,1.1f,0xeef7fbff.toInt())
-  f.fill(px+80f,py+37f,62f,4f,2f,0xbbe7ecf6.toInt())
+ }
+
+ private fun glassOption(f:Surface,target:SetupTarget,x:Float,label:String,progress:Float,title:Int,subtle:Int,focus:SetupTarget?) {
+  val active=progress.coerceIn(0f,1f)
+  if (hovered==target) f.fill(x,99f,213f,110f,9f,0x119091a0)
+  f.stroke(x+0.5f,99.5f,212f,89f,8f,1.1f,blend(0x446e778b,0xff1683ff.toInt(),active))
+  if (focus==target) f.stroke(x-2f,97f,217f,94f,10f,1f,0xff74b7ff.toInt())
+  val px=x+4f;val py=103f
+  val palette=GuiPalette.of(selectedAppearance,checkNotNull(target.glass))
+  f.glass(px+26f,py+13f,153f,56f,20f,palette.paletteGlass,selectedBlur)
+  f.stroke(px+26f,py+13f,153f,56f,20f,.65f,palette.panelBorder)
+  f.arc(px+62f,py+39f,5f,1.1f,0f,6.283f,palette.ink)
+  f.line(px+65.5f,py+42.5f,px+69f,py+46f,1.1f,palette.ink)
+  f.fill(px+80f,py+37f,62f,4f,2f,opacity(palette.ink,.75f))
   f.text(label,x+106.5f,198f,10.7f,195f,if (active>0.5f) title else subtle,MsdfWeight.medium)
   if (active>0.001f) {
    val cx=x+198f
