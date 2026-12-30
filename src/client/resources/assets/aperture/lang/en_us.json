@@ -203,5 +203,6 @@
  "aperture.lock.quit": "Quit",
  "aperture.lock.vanilla": "Minecraft",
  "aperture.lock.hint": "Click or press Enter to continue",
+ "aperture.lock.realmsDisabled": "Realms is not available for your account.",
  "aperture.lock.escape": "Esc: Minecraft menu"
 }

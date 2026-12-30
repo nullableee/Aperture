@@ -203,5 +203,6 @@
  "aperture.lock.quit": "Выход",
  "aperture.lock.vanilla": "Minecraft",
  "aperture.lock.hint": "Нажмите мышь или Enter для продолжения",
+ "aperture.lock.realmsDisabled": "Realms недоступен для вашей учётной записи.",
  "aperture.lock.escape": "Esc: меню Minecraft"
 }

@@ -6,7 +6,6 @@ import why.nully.cry.client.core.config.GlassPreference
 import why.nully.cry.client.graphics.animation.MotionClock
 import why.nully.cry.client.graphics.animation.MotionSpring
 import why.nully.cry.client.graphics.animation.MotionSpringStyle
-import why.nully.cry.client.graphics.animation.UiMotion
 import why.nully.cry.client.graphics.materials.GlassMaterial
 import why.nully.cry.client.graphics.rendering.Render2D
 import why.nully.cry.client.graphics.rendering.text.MsdfText
@@ -15,147 +14,201 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
-internal enum class LockAction(val top:Int,val bottom:Int) {
- singleplayer(0xff5ce4c1.toInt(),0xff078b79.toInt()),multiplayer(0xff69b8ff.toInt(),0xff3564cb.toInt()),
- realms(0xffba96fa.toInt(),0xff7252bc.toInt()),options(0xffa8b7c8.toInt(),0xff58677c.toInt()),
- quit(0xffff9878.toInt(),0xffd85659.toInt()),vanilla(0xffa2d96d.toInt(),0xff4a844e.toInt())
-}
+internal enum class LockAction { singleplayer,multiplayer,realms,options,vanilla,quit }
 
-internal data class LockScreenLayout(val width:Float,val height:Float,val scale:Float,val progress:Float) {
- val dock=PanelRect((width-255f*scale)*.5f,height-(52f+6f*progress)*scale,255f*scale,47f*scale)
- val dateY=height*.112f-7f*scale*progress
- val clockY=dateY+33f*scale
- val identityY=height-69f*scale
- fun tile(action:LockAction)=PanelRect(dock.x+(7f+40f*action.ordinal+(if (action.ordinal>=3) 2f else 0f))*scale,dock.y+4f*scale,39f*scale,39f*scale)
- fun hit(x:Float,y:Float)=if (progress<.7f) null else LockAction.entries.firstOrNull { tile(it).contains(x,y) }
+internal data class LockScreenLayout(val width:Float,val height:Float,val scale:Float,val multiplayerRows:Int,val realmsRows:Int,val escapeWidth:Float,val quitWidth:Float) {
+ private val multiplayerOffset=reasonHeight(multiplayerRows)
+ private val contentHeight=153f+multiplayerOffset+reasonHeight(realmsRows)
+ private val top=(height*.53f-contentHeight*scale*.5f).coerceIn(3f*scale,(height-(contentHeight+39f)*scale).coerceAtLeast(3f*scale))
+ val titleY=top+20f*scale
+ val centerX=width*.5f
+ private fun rect(x:Float,y:Float,w:Float,h:Float)=PanelRect(centerX+x*scale,top+y*scale,w*scale,h*scale)
+ fun target(action:LockAction)=when(action) {
+  LockAction.singleplayer -> rect(-104f,48f,208f,29f)
+  LockAction.multiplayer -> rect(-104f,85f,208f,29f)
+  LockAction.realms -> rect(-104f,128f+multiplayerOffset,100f,25f)
+  LockAction.options -> rect(4f,128f+multiplayerOffset,100f,25f)
+  LockAction.vanilla -> PanelRect(8f*scale,height-28f*scale,escapeWidth*scale,21f*scale)
+  LockAction.quit -> PanelRect(width-(8f+quitWidth)*scale,height-28f*scale,quitWidth*scale,21f*scale)
+ }
+ fun reason(action:LockAction)=when(action) {
+  LockAction.multiplayer -> rect(-104f,119f,208f,10f*multiplayerRows)
+  LockAction.realms -> rect(-104f,158f+multiplayerOffset,208f,10f*realmsRows)
+  else -> null
+ }
+ fun hit(x:Float,y:Float)=LockAction.entries.firstOrNull { target(it).contains(x,y) }
  fun crop(sourceW:Int,sourceH:Int):PanelRect {
   val ratio=(width/height.coerceAtLeast(1f))/(sourceW.toFloat()/sourceH)
-  val zoom=if (UiMotion.reduced) 1f else 1f+.036f*progress
-  val w=min(1f,ratio)/zoom;val h=min(1f,1f/ratio)/zoom
+  val w=min(1f,ratio);val h=min(1f,1f/ratio)
   return PanelRect((1f-w)*.5f,(1f-h)*.5f,w,h)
  }
  companion object {
-  fun fit(w:Float,h:Float,progress:Float)=LockScreenLayout(w,h,minOf(1.7f,h/380f,(w-5f).coerceAtLeast(1f)/255f),progress.coerceIn(0f,1f))
+  private fun reasonHeight(rows:Int)=if (rows==0) 0f else 5f+10f*rows
+  fun fit(w:Float,h:Float,multiplayerRows:Int,realmsRows:Int,escapeWidth:Float,quitWidth:Float)=LockScreenLayout(w,h,
+   minOf(1.05f,(h-4f).coerceAtLeast(1f)/(198f+reasonHeight(multiplayerRows)+reasonHeight(realmsRows)),(w-4f).coerceAtLeast(1f)/maxOf(224f,escapeWidth+quitWidth+24f)),multiplayerRows,realmsRows,escapeWidth,quitWidth)
  }
 }
 
 internal class LockScreenView {
  private val clock=MotionClock()
- private val entrance=MotionSpring.preset(0f,MotionSpringStyle.smooth,.63f)
- private val hovers=LockAction.entries.associateWith { MotionSpring.preset(0f,MotionSpringStyle.snappy,.25f) }
+ private val hovers=LockAction.entries.associateWith { MotionSpring.preset(0f,MotionSpringStyle.smooth,.22f) }
  private var layout:LockScreenLayout?=null
+ private var multiplayerReason:String?=null
+ private var realmsReason:String?=null
+ private var escapeWidth=98f
+ private var quitWidth=47f
+ private var escapeLabel=""
+ private var quitLabel=""
+ private var multiplayerLines=emptyList<String>()
+ private var realmsLines=emptyList<String>()
  var hovered:LockAction?=null
   private set
- val ready get()=(layout?.progress ?: 0f)>=.7f
 
- fun frame(width:Int,height:Int,x:Float,y:Float,revealed:Boolean,now:Long=System.nanoTime(),focus:LockAction?=null):LockScreenLayout {
+ fun frame(width:Int,height:Int,x:Float,y:Float,focus:LockAction?,multiplayer:String?,realms:String?,escape:String,quit:String,now:Long=System.nanoTime()):LockScreenLayout {
   val dt=clock.tick(now).coerceAtMost(.1f)
-  entrance.step(if (revealed) 1f else 0f,dt)
-  val l=LockScreenLayout.fit(width.toFloat(),height.toFloat(),entrance.progress)
+  if (multiplayerReason!=multiplayer || realmsReason!=realms) {
+   multiplayerReason=multiplayer;realmsReason=realms
+   multiplayerLines=wrap(multiplayer)
+   realmsLines=if (realms==multiplayer) emptyList() else wrap(realms)
+  }
+  if (escapeLabel!=escape || quitLabel!=quit) {
+   escapeLabel=escape;quitLabel=quit
+   val face=MsdfText.opticalFace(9.6f,MsdfWeight.regular)
+   escapeWidth=(MsdfText.measure(escape,9.6f,face)+14f).coerceIn(28f,132f)
+   quitWidth=(MsdfText.measure(quit,9.6f,face)+14f).coerceIn(28f,132f)
+  }
+  val l=LockScreenLayout.fit(width.toFloat(),height.toFloat(),multiplayerLines.size,realmsLines.size,escapeWidth,quitWidth)
   layout=l;hovered=l.hit(x,y)
   val selected=focus ?: hovered
-  for ((a,spring) in hovers) spring.step(if (a==selected) 1f else 0f,dt)
+  for ((a,spring) in hovers) spring.step(if (a==selected && enabled(a)) 1f else 0f,dt)
   return l
  }
  fun hit(x:Float,y:Float)=layout?.hit(x,y)
+ private fun enabled(a:LockAction)=when(a) {
+  LockAction.multiplayer -> multiplayerReason==null
+  LockAction.realms -> realmsReason==null
+  else -> true
+ }
 
- fun paint(c:Render2D,time:String,date:String,hint:String,labelFor:(LockAction)->String,focus:LockAction?,appearance:Appearance,glass:GlassPreference,status:String?,available:(LockAction)->Boolean) {
-  val l=layout ?: LockScreenLayout.fit(c.width,c.height,entrance.progress)
-  val s=l.scale;val p=l.progress;val cx=l.width*.5f
-  val lock=(1f-p*1.6f).coerceIn(0f,1f)
-  if (lock>.002f) {
-   val shade=alpha(0x390c1520,lock)
-   c.gradientRect(0f,0f,c.width,l.clockY+78f*s,shade,shade,0x000c1520,0x000c1520)
-   c.shadow(cx-155f*s,l.dateY-35f*s,310f*s,l.clockY-l.dateY+78f*s,48f*s,42f*s,alpha(0xa60c1520.toInt(),lock),2f)
-   centered(c,date,cx,l.dateY,13.5f*s,l.width*.85f,alpha(0xffffffff.toInt(),lock),MsdfWeight.medium,true)
-   centered(c,time,cx,l.clockY,59f*s,l.width*.88f,alpha(0xfffbfbfd.toInt(),lock),MsdfWeight.light,true)
-   val y=l.identityY+8f*s*p
-   seal(c,cx,y,14f*s,lock)
-   centered(c,"Aperture",cx,y+24f*s,11.5f*s,l.width*.9f,alpha(0xffffffff.toInt(),lock),MsdfWeight.semibold,true)
-   centered(c,hint,cx,y+40f*s,8.5f*s,l.width*.87f,alpha(0xfff0f3f6.toInt(),lock),MsdfWeight.regular,true)
-  }
-  val opacity=((p-.24f)/.76f).coerceIn(0f,1f)
-  if (opacity<=.001f) return
-  val d=l.dock
-  val base=GlassMaterial.clear.copy(tint=if (appearance==Appearance.dark) 0x4c263441 else 0x53c6d3db,clarity=.52f,opacity=opacity,
-   refraction=4.5f*s,bevel=8f*s,dispersion=.08f,shadow=.24f,gloss=.48f,thickness=.63f)
+ fun paint(c:Render2D,labelFor:(LockAction)->String,focus:LockAction?,appearance:Appearance,glass:GlassPreference) {
+  val l=layout ?: LockScreenLayout.fit(c.width,c.height,multiplayerLines.size,realmsLines.size,escapeWidth,quitWidth)
+  val s=l.scale;val cx=l.centerX;val dark=appearance==Appearance.dark
+  c.shadow(cx-78f*s,l.titleY-13f*s,156f*s,26f*s,13f*s,21f*s,0x6409161e)
+  wordmark(c,l)
+  val footer=64f*s
+  c.gradientRect(0f,c.height-footer,c.width,footer,0x00101920,0x00101920,0x68101920,0x68101920)
+  val primary=listOf(LockAction.singleplayer,LockAction.multiplayer)
   c.refreshBackdrop()
-  c.glass(d.x,d.y,d.w,d.h,13f*s,if (glass==GlassPreference.liquid) base else base.frosted())
-  c.stroke(d.x,d.y,d.w,d.h,13f*s,.65f*s,alpha(0x58ffffff,opacity),4f)
-  val split=d.x+127.5f*s
-  c.line(split,d.y+10f*s,split,d.bottom-10f*s,.65f*s,alpha(0x64ffffff,opacity))
-  for (action in LockAction.entries) {
-   val r=l.tile(action)
-   val enabled=available(action)
-   val hover=if (enabled) hovers.getValue(action).progress else 0f
-   val size=(31f+3f*hover)*s;val x=r.x+r.w*.5f;val y=r.y+r.h*.5f-3f*s*hover
-   val a=opacity*if (enabled) 1f else .43f
-   val radius=size*.265f
-   c.shadow(x-size*.5f,y-size*.5f+1.5f*s,size,size,radius,1.9f*s,alpha(0x5e000000,a))
-   c.gradientRect(x-size*.5f,y-size*.5f,size,size,alpha(action.top,a),alpha(action.top,a),alpha(action.bottom,a),alpha(action.bottom,a),radius,4f)
-   c.stroke(x-size*.5f,y-size*.5f,size,size,radius,.65f*s,alpha(0x70ffffff,a),4f)
-   if (focus==action) c.stroke(x-size*.5f-1.6f*s,y-size*.5f-1.6f*s,size+3.2f*s,size+3.2f*s,radius+1.6f*s,1.1f*s,alpha(0xffd6eeff.toInt(),opacity),4f)
-   glyph(c,action,x,y,size/32f,a)
-  }
-  val selected=focus ?: hovered ?: return
-  val r=l.tile(selected)
-  val label=status ?: labelFor(selected)
-  val fs=8.5f*s;val face=MsdfText.opticalFace(fs,MsdfWeight.medium)
-  val width=(MsdfText.measure(label,fs,face)+14f*s).coerceAtMost(l.width-4f*s)
-  val x=(r.x+r.w*.5f-width*.5f).coerceIn(2f*s,(l.width-width-2f*s).coerceAtLeast(2f*s))
-  val y=d.y-26f*s
-  c.roundedRect(x,y,width,17f*s,6f*s,alpha(0xe92b3038.toInt(),opacity))
-  centered(c,label,x+width*.5f,y+8.5f*s,fs,width-8f*s,alpha(0xffffffff.toInt(),opacity),MsdfWeight.medium)
- }
-
- private fun seal(c:Render2D,x:Float,y:Float,r:Float,a:Float) {
-  c.circle(x,y,r,alpha(0xba233b46.toInt(),a))
-  c.arc(x,y,r-.55f*r/14f,.8f*r/14f,0f,6.283185f,alpha(0x89e2edef.toInt(),a))
-  val k=r*.56f
-  for (i in 0..5) {
-   val angle=i*1.0471976f-.26f
-   c.line(x+cos(angle)*k,y+sin(angle)*k,x+cos(angle+1.37f)*k*.44f,y+sin(angle+1.37f)*k*.44f,k*.23f,alpha(0xffedf5f3.toInt(),a))
-  }
- }
-
- private fun glyph(c:Render2D,action:LockAction,x:Float,y:Float,k:Float,a:Float) {
-  val fg=alpha(0xfff7fcff.toInt(),a);val ink=alpha(action.bottom,a)
-  fun line(ax:Float,ay:Float,bx:Float,by:Float,t:Float=1.5f,col:Int=fg)=c.line(x+ax*k,y+ay*k,x+bx*k,y+by*k,t*k,col)
-  fun box(ax:Float,ay:Float,w:Float,h:Float,r:Float=0f,col:Int=fg)=c.roundedRect(x+ax*k,y+ay*k,w*k,h*k,r*k,col)
-  fun dot(ax:Float,ay:Float,r:Float,col:Int=fg)=c.circle(x+ax*k,y+ay*k,r*k,col)
-  when (action) {
-   LockAction.singleplayer -> {
-    box(-10f,-6f,20f,12f,5.6f);line(-6.9f,0f,-2.1f,0f,1.55f,ink);line(-4.5f,-2.4f,-4.5f,2.4f,1.55f,ink)
-    dot(3f,1.2f,1.2f,ink);dot(5.8f,-1.2f,1.2f,ink)
+  for (a in primary) {
+   val r=l.target(a);val accent=a==LockAction.singleplayer;val on=enabled(a)
+   val tint=when {
+    !on -> if (dark) 0xa92b3440.toInt() else 0xb3cad1d6.toInt()
+    accent -> if (dark) 0xb52c6199.toInt() else 0xc13c70ab.toInt()
+    dark -> 0x991a2530.toInt()
+    else -> 0xb9e8edf1.toInt()
    }
+   val material=GlassMaterial.clear.copy(tint=tint,opacity=1f,clarity=.52f,luminance=if (dark || accent) .71f else 1.07f,
+    refraction=4.2f*s,bevel=8.5f*s,dispersion=.09f,adaptiveContrast=if (dark || accent) .52f else 0f,gloss=.62f,thickness=.78f,shadow=.24f,gyro=0f)
+   c.glass(r.x,r.y,r.w,r.h,11f*s,if (glass==GlassPreference.liquid) material else material.frosted())
+  }
+  for (a in LockAction.entries) {
+   val r=l.target(a);val on=enabled(a);val hot=hovers.getValue(a).progress
+   val major=a in primary;val accent=a==LockAction.singleplayer
+   val fg=if (major && !dark && !accent) if (on) 0xff172332.toInt() else 0xff334353.toInt()
+    else if (!on) 0xffc7cdd2.toInt() else if (major) 0xfff8fbff.toInt() else 0xfff1f3f6.toInt()
+   if (major) {
+    c.stroke(r.x,r.y,r.w,r.h,11f*s,.65f*s,if (accent) 0x77d6e8ff else if (dark) 0x55ffffff else 0x88ffffff.toInt(),4f)
+    if (hot>.001f) c.squircle(r.x,r.y,r.w,r.h,11f*s,alpha(if (dark || accent) 0x1bffffff else 0x100b1b2c,hot))
+    val y=r.y+r.h*.5f
+    glyph(c,a,r.x+17f*s,y,s,fg)
+    centered(c,labelFor(a),cx,y,12f*s,r.w-56f*s,fg,MsdfWeight.regular,dark || accent)
+    c.line(r.right-18f*s,y-3f*s,r.right-15f*s,y,1.3f*s,fg)
+    c.line(r.right-15f*s,y,r.right-18f*s,y+3f*s,1.3f*s,fg)
+   } else if (a==LockAction.realms || a==LockAction.options) {
+    c.shadow(r.x+5f*s,r.y+4f*s,r.w-10f*s,r.h-8f*s,8f*s,9f*s,0x5809141f)
+    if (hot>.001f) c.roundedRect(r.x,r.y,r.w,r.h,9f*s,alpha(0x20ffffff,hot))
+    glyph(c,a,r.x+13f*s,r.y+r.h*.5f,s*.84f,fg)
+    centered(c,labelFor(a),r.x+(r.w+18f*s)*.5f,r.y+r.h*.5f,10.5f*s,r.w-24f*s,fg,MsdfWeight.medium,true)
+   } else {
+    val text=labelFor(a);val size=9.6f*s
+    val face=MsdfText.opticalFace(size,MsdfWeight.regular)
+    val tw=min(r.w-14f*s,MsdfText.measure(text,size,face))
+    val x=r.x+r.w*.5f
+    if (hot>.001f) c.roundedRect(x-tw*.5f-5f*s,r.y+2f*s,tw+10f*s,r.h-4f*s,7f*s,alpha(0x20ffffff,hot))
+    centered(c,text,x,r.y+r.h*.5f,size,tw,if (hot>.5f) 0xfff8faff.toInt() else 0xffcfd6dd.toInt(),MsdfWeight.regular,true)
+   }
+   if (focus==a) c.stroke(r.x-1.6f*s,r.y-1.6f*s,r.w+3.2f*s,r.h+3.2f*s,(if (major) 12.6f else 10f)*s,1.25f*s,0xffd2ecff.toInt(),4f)
+  }
+  for ((a,lines) in listOf(LockAction.multiplayer to multiplayerLines,LockAction.realms to realmsLines)) {
+   if (lines.isEmpty()) continue
+   val r=l.reason(a) ?: continue
+   c.shadow(r.x,r.y,r.w,r.h,5f*s,8f*s,0x6008121e)
+   for ((i,line) in lines.withIndex()) centered(c,line,cx,r.y+(i+.5f)*10f*s,8.5f*s,r.w-4f*s,0xffffded1.toInt(),MsdfWeight.medium,true)
+  }
+ }
+
+ private fun wordmark(c:Render2D,l:LockScreenLayout) {
+  val s=l.scale;val size=30f*s;val face=MsdfText.opticalFace(size,MsdfWeight.light)
+  val width=MsdfText.measure("Aperture",size,face);val x=l.centerX-(width+31f*s)*.5f+11f*s;val y=l.titleY
+  val color=0xfff6f7fa.toInt();val radius=11.2f*s
+  c.arc(x,y,radius,1.15f*s,0f,6.283185f,color)
+  for (i in 0..5) {
+   val a=i*1.0471976f-.26f
+   c.line(x+cos(a)*radius*.87f,y+sin(a)*radius*.87f,x+cos(a+1.37f)*radius*.39f,y+sin(a+1.37f)*radius*.39f,1.45f*s,color)
+  }
+  centered(c,"Aperture",x+20f*s+width*.5f,y,size,l.width-38f*s,color,MsdfWeight.light,true)
+ }
+
+ private fun glyph(c:Render2D,action:LockAction,x:Float,y:Float,k:Float,fg:Int) {
+  fun line(ax:Float,ay:Float,bx:Float,by:Float,t:Float=1.2f)=c.line(x+ax*k,y+ay*k,x+bx*k,y+by*k,t*k,fg)
+  fun dot(ax:Float,ay:Float,r:Float)=c.circle(x+ax*k,y+ay*k,r*k,fg)
+  fun arc(ax:Float,ay:Float,r:Float,t:Float,start:Float,sweep:Float)=c.arc(x+ax*k,y+ay*k,r*k,t*k,start,sweep,fg)
+  when(action) {
+   LockAction.singleplayer -> { line(-3.8f,-5.7f,5.4f,0f,1.55f);line(5.4f,0f,-3.8f,5.7f,1.55f);line(-3.8f,5.7f,-3.8f,-5.7f,1.55f) }
    LockAction.multiplayer -> {
-    box(-9f,-7f,15f,10f,4.6f,alpha(0xbde0eeff.toInt(),a));line(-5.4f,1.7f,-7.2f,4.6f,2f,alpha(0xbde0eeff.toInt(),a))
-    box(-4f,-1.4f,14f,9f,4.2f);line(6.6f,6f,8.4f,8.6f,1.7f)
+    dot(-2.7f,-3.5f,2.1f);dot(3.9f,-2.8f,1.75f)
+    arc(-2.7f,4.7f,4.1f,1.45f,3.141593f,3.141593f);arc(3.9f,4.7f,3.4f,1.35f,3.8f,2.48f)
    }
    LockAction.realms -> {
-    dot(.4f,-.5f,6.1f);dot(8.7f,-7.8f,.9f)
-    line(-8.8f,4.6f,8.8f,-4.6f,2.8f,ink);line(-8.8f,5.8f,8.8f,-3.4f,1.45f)
+    arc(0f,0f,6.4f,1.2f,0f,6.283185f)
+    c.stroke(x-2.9f*k,y-6.4f*k,5.8f*k,12.8f*k,2.9f*k,1.05f*k,fg)
+    line(-6.2f,0f,6.2f,0f,1.1f)
    }
    LockAction.options -> {
+    arc(0f,0f,3.95f,2.2f,0f,6.283185f)
     for (i in 0..7) {
-     val v=i*.7853982f;line(5.1f*cos(v),5.1f*sin(v),7.8f*cos(v),7.8f*sin(v),2.75f)
+     val a=i*.7853982f;line(4.3f*cos(a),4.3f*sin(a),6.2f*cos(a),6.2f*sin(a),1.85f)
     }
-    c.arc(x,y,5.5f*k,3.8f*k,0f,6.283185f,fg)
    }
-   LockAction.quit -> { c.arc(x,y+.4f*k,6.7f*k,2.1f*k,-.9f,4.94f,fg);line(0f,-8.6f,0f,-.5f,2.1f) }
-   LockAction.vanilla -> {
-    box(-7f,-7f,4.8f,4.8f);box(2.2f,-7f,4.8f,4.8f);box(-2.2f,-2.2f,4.4f,6.9f)
-    box(-4.6f,.2f,2.5f,6.4f);box(2.1f,.2f,2.5f,6.4f)
-   }
+   else -> {}
   }
  }
 
+ private fun wrap(value:String?):List<String> {
+  if (value.isNullOrBlank()) return emptyList()
+  val size=8.5f;val face=MsdfText.opticalFace(size,MsdfWeight.medium)
+  val lines=ArrayList<String>()
+  var rest=value.trim()
+  while (rest.isNotEmpty()) {
+   if (MsdfText.measure(rest,size,face)<=200f) { lines.add(rest);break }
+   var end=0;var space=0
+   while (end<rest.length) {
+    val next=end+Character.charCount(rest.codePointAt(end))
+    if (MsdfText.measure(rest.substring(0,next),size,face)>200f && end>0) break
+    if (rest[end].isWhitespace()) space=end
+    end=next
+   }
+   if (space>0) end=space
+   lines.add(rest.substring(0,end).trim());rest=rest.substring(end).trimStart()
+  }
+  return lines
+ }
  private fun centered(c:Render2D,value:String,x:Float,y:Float,size:Float,max:Float,color:Int,weight:MsdfWeight,shadow:Boolean=false) {
   if (max<=0f || size<=0f) return
   val face=MsdfText.opticalFace(size,weight);val nominal=MsdfText.measure(value,size,face)
   val actual=if (nominal>max) size*max/nominal else size
   val left=x-MsdfText.measure(value,actual,face)*.5f;val top=y-MsdfText.lineHeight(actual,face)*.5f
-  if (shadow) c.text(value,left,top+actual*.035f,actual,((color ushr 24)*.46f).toInt() shl 24,face)
+  if (shadow) c.text(value,left,top+min(.7f,actual*.065f),actual,0xa6000000.toInt(),face)
   c.text(value,left,top,actual,color,face)
  }
  private fun alpha(color:Int,amount:Float)=((color ushr 24)*amount.coerceIn(0f,1f)).toInt().shl(24) or (color and 0xffffff)
