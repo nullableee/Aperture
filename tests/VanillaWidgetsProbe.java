@@ -101,7 +101,8 @@ class VanillaWidgetsProbe {
   var slider=VanillaWidgets.element(new Matrix3x2f(),null,0,0,80,20,Kind.slider,true,true,false,255,sliderLayout);
   expect(slider.bounds().height()==20 && slider.bounds().top()==0,"slider has a substantial pill track");
   var on=mesh(new Matrix3x2f(),null,0,0,80,20,Kind.slider,true,true,false,255,.5);
-  expect(on.points.size()<=768 && on.points.stream().allMatch(p->p[1]>=10)&&on.points.stream().anyMatch(p->p[1]>17),"thick pill remains in lower lane");
+  expect(on.points.stream().anyMatch(p->p[1]<1) && on.points.stream().anyMatch(p->p[1]>19),"rounded fallback spans label and track");
+  expect(on.colors.contains(0xff176bd1) && java.util.stream.IntStream.range(0,on.colors.size()).allMatch(i->on.colors.get(i)!=0xff176bd1 || on.points.get(i)[1]>=10),"blue progress remains below label");
   var off=mesh(new Matrix3x2f(),null,0,0,80,20,Kind.slider,true,false,true,255,.5);
   expect(on.points.size()==off.points.size()&&!on.colors.equals(off.colors),"disabled slider keeps geometry and changes palette");
   var motion=new VanillaWidgets.SliderMotion();
@@ -128,7 +129,26 @@ class VanillaWidgetsProbe {
   expect(glass.getDraw().getMaterial().getClarity()>=.8f && (glass.getDraw().getMaterial().getTint()>>>24)<=0x84,"liquid buttons reveal the sharp backdrop with lighter tint");
   var frosted=VanillaWidgets.glassPanel(new Matrix3x2f(),new ScreenRectangle(0,0,40,20),0,0,40,20,Kind.button,false,true,true,255,GlassPreference.frosted);
   expect(frosted!=null && frosted.getDraw().getMaterial().getRefraction()==0 && frosted.getDraw().getMaterial().getFresnel()==0 && frosted.getDraw().getMaterial().getThickness()==0f && frosted.getDraw().getMaterial().getClarity()<=.2f,"frosted buttons remain matte without optical shifts");
-  for(var material:GlassPreference.values()) expect(VanillaWidgets.glassPanel(new Matrix3x2f(),new ScreenRectangle(0,0,80,20),0,0,80,20,Kind.slider,false,true,false,255,material)==null,"slider does not capture an entire glass plate");
+  var sliderClip=new ScreenRectangle(2,0,76,20);
+  for(var material:GlassPreference.values()) for(boolean held:List.of(false,true)) {
+   var layers=new ArrayList<GuiElementRenderState>();
+   VanillaWidgets.sliderLayers(new Matrix3x2f(),sliderClip,0,0,80,20,sliderLayout,held?moving:initial,false,true,true,127,material,layers::add);
+   expect(layers.size()==3 && layers.getFirst() instanceof NativeGlassMarker && !(layers.get(1) instanceof NativeGlassMarker),"extracts a dedicated card behind the rail");
+   var back=((NativeGlassMarker)layers.getFirst()).getPanel();
+   expect(near(back.getDraw().getWidth(),79.4f) && near(back.getDraw().getHeight(),19.4f) && near(back.getDraw().getMaterial().getOpacity(),127f/255),"both lanes on the same translucent card");
+   expect(back.getClip().getLeft()==2 && back.getClip().getRight()==78 && layers.stream().allMatch(it->sliderClip.equals(it.bounds())),"glass, track and thumb preserve scissor");
+   expect((back.getDraw().getMaterial().getRefraction()>0)==(material==GlassPreference.liquid),"selected glass material affects the card itself");
+   expect((layers.getLast() instanceof NativeLiquidMarker)==held,"only the active thumb captures its own lens, above the track");
+   var backMesh=new Sink();layers.getFirst().buildVertices(backMesh);
+   expect(!backMesh.points.isEmpty() && backMesh.points.stream().anyMatch(p->p[1]<2),"uncaptured marker retains full-height background");
+  }
+  var rotated=new ArrayList<GuiElementRenderState>();
+  VanillaWidgets.sliderLayers(new Matrix3x2f().rotate(.5f),null,0,0,80,20,sliderLayout,moving,true,true,true,255,GlassPreference.liquid,rotated::add);
+  expect(rotated.size()==3 && rotated.stream().noneMatch(it->it instanceof NativeGlassMarker || it instanceof NativeLiquidMarker),"rotated slider retains all three fallback layers without capturing");
+  var invisible=new ArrayList<GuiElementRenderState>();
+  VanillaWidgets.sliderLayers(new Matrix3x2f(),sliderClip,0,0,80,20,sliderLayout,moving,true,true,true,0,GlassPreference.liquid,invisible::add);
+  VanillaWidgets.sliderLayers(new Matrix3x2f(),new ScreenRectangle(500,500,40,20),0,0,80,20,sliderLayout,moving,true,true,true,255,GlassPreference.liquid,invisible::add);
+  expect(invisible.isEmpty(),"invisible or fully clipped sliders produce no draw calls");
   expect(VanillaWidgets.glassPanel(new Matrix3x2f().rotate(.5f),new ScreenRectangle(0,0,40,20),0,0,40,20,Kind.button,true,true,false,255,GlassPreference.liquid)==null,"rotated control keeps native fallback");
   expect(VanillaWidgets.glassPanel(new Matrix3x2f().scale(2,1),new ScreenRectangle(0,0,40,20),0,0,40,20,Kind.button,true,true,false,255,GlassPreference.liquid)==null,"nonuniform transform keeps native fallback");
   expect(VanillaWidgets.glassPanel(new Matrix3x2f(),ScreenRectangle.empty(),0,0,40,20,Kind.button,true,true,false,255,GlassPreference.liquid)==null,"empty clipping keeps native fallback");

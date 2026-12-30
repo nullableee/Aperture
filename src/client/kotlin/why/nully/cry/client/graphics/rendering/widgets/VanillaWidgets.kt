@@ -18,6 +18,7 @@ import why.nully.cry.client.graphics.materials.GlassDraw
 import why.nully.cry.client.graphics.materials.GlassMaterial
 import why.nully.cry.client.graphics.materials.GlassPanel
 import why.nully.cry.client.graphics.rendering.shapes.LiquidDraw
+import java.util.function.Consumer
 import kotlin.math.*
 
 internal object VanillaWidgets {
@@ -47,7 +48,7 @@ internal object VanillaWidgets {
    return SliderPose(a.coerceIn(start,end),pressure,tanh((a-b)/7f)*pressure)
   }
  }
- private enum class Part { all, body, accent }
+ private enum class Part { all, body, track, accent }
  private data class Point(val x:Float,val y:Float)
  private val directions=Array(24) {
   val a=-(1+it/6+(it%6)/5.0)*PI*.5
@@ -100,18 +101,22 @@ internal object VanillaWidgets {
   val layout=sliderLayout(x,y,width,height,value) ?: return false
   val amount=Math.round(alpha.coerceIn(0f,1f)*255f)
   val state=motion.sample(layout,active && pressed,System.nanoTime())
-  if (amount>0) {
-   val light=AppearanceStore.current==Appearance.light
-   val element=element(graphics.pose(),graphics.scissorStack.peek(),x,y,width,height,Kind.slider,light,active,active && highlighted,amount,layout) as? Element
-   if (element!=null) {
-    graphics.guiRenderState.addGuiElement(element.copy(part=Part.body))
-    val knob=element.copy(part=Part.accent,sliderPose=state)
-    val lens=if (active && state.pressure>.01f) droplet(element.pose,element.rectangle,x,y,width,height,layout,state,amount) else null
-    graphics.guiRenderState.addGuiElement(if (lens==null) knob else LiquidMarker(lens.first,lens.second,knob))
-   }
-  }
+  if (amount>0) sliderLayers(graphics.pose(),graphics.scissorStack.peek(),x,y,width,height,layout,state,AppearanceStore.current==Appearance.light,active,highlighted,amount,AppearanceStore.glassPreference,graphics.guiRenderState::addGuiElement)
   WidgetLabels.mark(graphics,x,y,width,height)
   return true
+ }
+
+ @JvmStatic fun sliderLayers(pose:Matrix3x2fc,scissor:ScreenRectangle?,x:Int,y:Int,width:Int,height:Int,layout:SliderLayout,state:SliderPose,light:Boolean,active:Boolean,highlighted:Boolean,alpha:Int,material:GlassPreference,emit:Consumer<GuiElementRenderState>) {
+  if (alpha !in 1..255) return
+  val hot=active && highlighted
+  val base=element(pose,scissor,x,y,width,height,Kind.slider,light,active,hot,alpha,layout) as? Element ?: return
+  val body=base.copy(part=Part.body)
+  val panel=glassPanel(base.pose,base.rectangle,x,y,width,height,Kind.slider,light,active,hot,alpha,material)
+  emit.accept(if (panel==null) body else Marker(panel,body))
+  emit.accept(base.copy(part=Part.track))
+  val knob=base.copy(part=Part.accent,sliderPose=state)
+  val lens=if (active && state.pressure>.01f) droplet(base.pose,base.rectangle,x,y,width,height,layout,state,alpha) else null
+  emit.accept(if (lens==null) knob else LiquidMarker(lens.first,lens.second,knob))
  }
 
  @JvmStatic fun droplet(pose:Matrix3x2fc,bounds:ScreenRectangle,x:Int,y:Int,width:Int,height:Int,layout:SliderLayout,state:SliderPose,alpha:Int):Pair<LiquidDraw,ClipRect>? {
@@ -132,7 +137,7 @@ internal object VanillaWidgets {
   val h=min(available*.88f,7.5f+2f*p)
   val w=8f+10f*p
   val item=LiquidDraw(state.center,layout.trackY-h*.5f,w,h,p*(.24f+.76f*abs(state.deformation).coerceIn(0f,1f)),state.deformation.coerceIn(-1f,1f),0x382a2e34,0x1611161d,0x806e7680.toInt())
-  val extent=min(item.extentX+.65f,width*.5f)
+  val extent=min(item.extentX+2.8f,width*.5f)
   return item.copy(centerX=state.center.coerceIn(x+extent,x+width-extent))
  }
 
@@ -158,7 +163,7 @@ internal object VanillaWidgets {
  }
 
  @JvmStatic fun glassPanel(pose:Matrix3x2fc,bounds:ScreenRectangle,x:Int,y:Int,width:Int,height:Int,kind:Kind,light:Boolean,active:Boolean,highlighted:Boolean,alpha:Int,preference:GlassPreference):GlassPanel? {
-  if (kind==Kind.slider) return null
+  if (kind==Kind.slider && (width<20 || height<17)) return null
   val scale=pose.m00()
   if (!scale.isFinite() || scale<=0f || !pose.m11().isFinite() || !pose.m01().isFinite() || !pose.m10().isFinite() ||
    abs(pose.m11()-scale)>1e-5f || abs(pose.m01())>1e-5f || abs(pose.m10())>1e-5f ||
@@ -201,11 +206,13 @@ internal object VanillaWidgets {
    if (kind==Kind.slider) {
     val slide=layout ?: return
     val (start,end,thumb,cy,r)=slide
+    if (part!=Part.accent) rounded(out,x+.3f,y+.3f,x+width-.3f,y+height-.3f,bodyRadius(kind,width,height),palette,.45f,alpha,pose,part!=Part.track,part!=Part.body)
+    if (part==Part.body) return
     val well=if (active) {
      if (light) 0xff626e7e.toInt() else 0xff444b57.toInt()
     } else if (light) 0xff626872.toInt() else 0xff393e47.toInt()
     if (part!=Part.accent) {
-     val left=x+1f;val right=x+width-1f
+     val left=start;val right=end
      rounded(out,left,cy-r,right,cy+r,r,Palette(well,well,if (active && highlighted) 0xffa4caff.toInt() else well),if (active && highlighted) .5f else 0f,alpha,pose)
      if (thumb>start) {
       val fillRight=min(right,left+(right-left)*(thumb-start)/(end-start))
@@ -213,7 +220,7 @@ internal object VanillaWidgets {
       if (fillRight-left>.1f) rounded(out,left,cy-r,fillRight,cy+r,min(r,(fillRight-left)*.5f),Palette(blue,blue,blue),0f,alpha,pose)
      }
     }
-    if (part!=Part.body) {
+    if (part!=Part.track) {
      val state=sliderPose ?: SliderPose(thumb,0f,0f)
      val shape=knobShape(x,width,slide,state)
      val extent=min(shape.width*.5f+shape.gap*.5f,width*.5f)

@@ -59,16 +59,21 @@ internal object SettingsControls {
   val h=min(r.h*0.86f,2f*sliderInset(r))
   val w=h*0.38f
   val kh=h*0.70f
-  val margin=min(r.h*0.07f,r.w*0.10f)
+  val railH=h*0.52f
   val start=r.x+sliderInset(r)
   val span=sliderSpan(r)
   val y=middle(r)
   val x=start+span*t
-  val rail=PanelRect(r.x+margin,y-h*0.5f,r.w-margin*2f,h)
-  f.fill(rail,h*0.5f,opacity(blend(f.colors.controlTrack,f.colors.controlWellHot,hover*0.22f),alpha))
+  val radius=sliderInset(r)
+  val glass=f.colors.choiceGlass
+  f.glass(r,radius,glass.copy(opacity=glass.opacity*alpha))
+  f.fill(r,radius,opacity(blend(f.colors.controlWell,f.colors.controlWellHot,hover),alpha*.4f))
+  f.stroke(r,radius,min(.45f,r.h*.05f),opacity(f.colors.controlStroke,alpha))
+  val rail=PanelRect(start,y-railH*.5f,span,railH)
+  f.fill(rail,railH*.5f,opacity(blend(f.colors.controlTrack,f.colors.controlWellHot,hover*0.22f),alpha))
   if (t>0f) {
-   val progress=PanelRect(rail.x,rail.y,rail.w*t,h)
-   f.fill(progress,min(h,progress.w)*0.5f,ink)
+   val progress=PanelRect(rail.x,rail.y,rail.w*t,railH)
+   f.fill(progress,min(railH,progress.w)*0.5f,ink)
   }
   val press=unit(motion.press)
   val lensW=w+h*0.58f*press

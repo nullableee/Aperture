@@ -8,6 +8,7 @@ import why.nully.cry.client.appkit.views.ClickGuiFrame;
 import why.nully.cry.client.appkit.views.GuiPalette;
 import why.nully.cry.client.core.config.Appearance;
 import why.nully.cry.client.core.config.GlassPreference;
+import why.nully.cry.client.graphics.materials.GlassDraw;
 import why.nully.cry.client.graphics.rendering.Render2D;
 import why.nully.cry.client.graphics.rendering.shapes.LiquidDraw;
 import why.nully.cry.client.graphics.rendering.text.MsdfFace;
@@ -16,8 +17,8 @@ class SettingsSliderProbe {
  static int checks;
  static void expect(boolean v,String why) {if(!v) throw new AssertionError(why);checks++;}
  static boolean near(float a,float b) {return Math.abs(a-b)<.0001f;}
- static List<LiquidDraw> lenses(SliderThumbPose pose,float fraction,float alpha,int ink) throws Exception {
-  var palette=GuiPalette.Companion.of(Appearance.dark,GlassPreference.liquid);
+ static List<?> draws(SliderThumbPose pose,float fraction,float alpha,int ink,GlassPreference glass) throws Exception {
+  var palette=GuiPalette.Companion.of(Appearance.dark,glass);
   var frame=new ClickGuiFrame(0,0,1,alpha,MsdfFace.regular,false,palette);
   frame.setClip(new PanelRect(10,30,100,35));
   SettingsControls.INSTANCE.slider(frame,new PanelRect(20,40,80,14),fraction,0,ink,pose);
@@ -25,8 +26,11 @@ class SettingsSliderProbe {
   frame.paint(canvas);
   var commands=Render2D.class.getDeclaredField("commands");
   commands.setAccessible(true);
+  return (List<?>)commands.get(canvas);
+ }
+ static List<LiquidDraw> lenses(SliderThumbPose pose,float fraction,float alpha,int ink) throws Exception {
   var items=new ArrayList<LiquidDraw>();
-  for(Object command:(List<?>)commands.get(canvas)) if(command.getClass().getSimpleName().equals("Liquids")) {
+  for(Object command:draws(pose,fraction,alpha,ink,GlassPreference.liquid)) if(command.getClass().getSimpleName().equals("Liquids")) {
    var field=command.getClass().getDeclaredField("items");field.setAccessible(true);
    for(Object item:(List<?>)field.get(command)) items.add((LiquidDraw)item);
   }
@@ -38,6 +42,16 @@ class SettingsSliderProbe {
    expect(near(SettingsControls.INSTANCE.fraction(r,pair[0]),pair[1]),"original padded mouse mapping preserved");
   }
   expect(SettingsControls.INSTANCE.fraction(r,Float.NaN)==0,"invalid pointer rejected");
+  for(var mode:GlassPreference.values()) {
+   var layers=draws(new SliderThumbPose(1,.7f),.5f,.5f,0x803279bd,mode);
+   var types=layers.stream().map(it->it.getClass().getSimpleName()).toList();
+   expect(types.indexOf("Glass")>=0 && types.indexOf("Glass")<types.lastIndexOf("Solids") && types.lastIndexOf("Solids")<types.indexOf("Liquids"),"settings glass well is below track and active thumb");
+   var glass=layers.get(types.indexOf("Glass"));
+   var item=glass.getClass().getDeclaredField("item");item.setAccessible(true);
+   var draw=(GlassDraw)item.get(glass);
+   expect(near(draw.getWidth(),80) && near(draw.getHeight(),14) && near(draw.getRadius(),7) && near(draw.getMaterial().getOpacity(),.5f*128f/255),"glass well follows hit rectangle and fading");
+   expect((draw.getMaterial().getRefraction()>0)==(mode==GlassPreference.liquid) && draw.getBlurMultiplier()==null,"settings well uses selected material and global blur");
+  }
   var motion=new SliderThumbMotion();
   expect(motion.step(.1f,false,.03f,false).getPress()==0,"no resting lens");
   expect(motion.step(.5f,false,.03f,false).getDeformation()==0,"wheel and keyboard do not stretch thumb");

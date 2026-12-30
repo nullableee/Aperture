@@ -42,7 +42,7 @@ internal data class SetupLayout(val x:Float,val y:Float,val scale:Float,val stag
   SetupTarget.light -> rect(331f,99f,137f,112f)
   SetupTarget.frosted -> rect(25f,99f,213f,110f)
   SetupTarget.liquid -> rect(255f,99f,213f,110f)
-  SetupTarget.blurSlider -> rect(93f,187f,307f,27f)
+  SetupTarget.blurSlider -> rect(86f,187f,321f,27f)
   SetupTarget.backButton -> rect(124.5f,237f,112f,25f)
   SetupTarget.continueButton -> rect(if (stage==SetupStage.appearance) 190.5f else 256.5f,237f,112f,25f)
  }
@@ -180,11 +180,14 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
   }
   f.circle(158f,136f,23f,0xffb1d5ed.toInt())
   f.circle(333f,136f,24f,0xff6d71b1.toInt())
-  val style=GuiPalette.of(selectedAppearance,selectedMaterial).paletteGlass
-  f.glass(139f,112f,215f,47f,16f,style,selectedBlur)
+  val palette=GuiPalette.of(selectedAppearance,selectedMaterial)
+  f.canvas.refreshBackdrop()
+  f.glass(139f,112f,215f,47f,16f,palette.paletteGlass,selectedBlur)
   f.stroke(139f,112f,215f,47f,16f,0.65f,0x66ffffff)
   f.text((selectedBlur*100f).roundToInt().toString()+"%",246.5f,185f,11f,100f,title,MsdfWeight.medium)
-  if (focus==SetupTarget.blurSlider) f.stroke(93f,190f,307f,23f,10f,1.1f,0xff77baff.toInt())
+  f.glass(86f,190f,321f,21f,10.5f,palette.choiceGlass,selectedBlur)
+  f.stroke(86f,190f,321f,21f,10.5f,.65f,palette.controlStroke)
+  if (focus==SetupTarget.blurSlider) f.stroke(85f,189f,323f,23f,11.5f,1.1f,0xff77baff.toInt())
   val x=105f;val width=283f;val progress=(selectedBlur-BlurPreference.MIN)/(BlurPreference.MAX-BlurPreference.MIN)
   val center=x+width*progress
   f.fill(x,198f,width,5f,2.5f,blend(0xffc9ced8.toInt(),0xff50545d.toInt(),dark))
@@ -308,7 +311,6 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
   }
   fun glass(x:Float,y:Float,w:Float,h:Float,r:Float,style:GlassMaterial,blur:Float) {
    val p=l.rect(x,y,w,h)
-   canvas.refreshBackdrop()
    canvas.glass(p.x,p.y,p.w,p.h,r*s,style.copy(opacity=style.opacity*alpha),power=4f,blurMultiplier=blur)
   }
   fun droplet(x:Float,y:Float,w:Float,h:Float,amount:Float,top:Int,bottom:Int,rim:Int) {
