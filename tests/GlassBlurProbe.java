@@ -25,11 +25,11 @@ class GlassBlurProbe {
   var canvas=new Render2D(100,100,1);
   canvas.rect(1,1,20,20,-1);
   canvas.refreshBackdrop();
-  canvas.blur(0,0,20,20,4);
+  canvas.blur(0,0,20,20,4,2f);
   canvas.refreshBackdrop();
-  canvas.presentationBlur(0,0,30,30,1,c->{c.blur(0,0,20,20,4);return Unit.INSTANCE;});
+  canvas.presentationBlur(0,0,30,30,1,c->{c.blur(0,0,20,20,4,2f);return Unit.INSTANCE;});
   canvas.rect(4,4,10,10,-1);
-  canvas.genie(0,0,30,30,4,50,50,.5f,18,6,4,0,0,0,List.of(),c->{c.blur(0,0,20,20,4);return Unit.INSTANCE;});
+  canvas.genie(0,0,30,30,4,50,50,.5f,18,6,4,0,0,0,List.of(),c->{c.blur(0,0,20,20,4,2f);return Unit.INSTANCE;});
   canvas.refreshBackdrop();
   canvas.glass(new GlassDraw(0,0,20,20,4,GlassMaterial.Companion.getRegular(),4,0f));
   var list=(List<?>)commands.get(canvas);
@@ -46,7 +46,7 @@ class GlassBlurProbe {
   canvas=new Render2D(100,100,1);
   canvas.glass(new GlassDraw(0,0,20,20,4,new GlassMaterial(0,1,1,0),4));
   expect(((List<?>)commands.get(canvas)).isEmpty(),"invisible glass does not request a copy");
-  canvas.rect(0,0,20,20,-1);canvas.blur(0,0,20,20,4);
+  canvas.rect(0,0,20,20,-1);canvas.blur(0,0,20,20,4,2f);
   expect((boolean)reads.invoke(canvas,commands.get(canvas),0),"capture before preceding solids, not at first glass");
  }
  public static void main(String[] args) throws Exception {
