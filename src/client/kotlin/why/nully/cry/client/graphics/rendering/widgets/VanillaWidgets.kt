@@ -131,7 +131,7 @@ internal object VanillaWidgets {
   val available=2f*(layout.trackY-layout.labelBottom)
   val h=min(available*.88f,7.5f+2f*p)
   val w=8f+10f*p
-  val item=LiquidDraw(state.center,layout.trackY-h*.5f,w,h,p*(.24f+.76f*abs(state.deformation).coerceIn(0f,1f)),state.deformation.coerceIn(-1f,1f),0x382a2e34,0x1611161d,0x806e7680)
+  val item=LiquidDraw(state.center,layout.trackY-h*.5f,w,h,p*(.24f+.76f*abs(state.deformation).coerceIn(0f,1f)),state.deformation.coerceIn(-1f,1f),0x382a2e34,0x1611161d,0x806e7680.toInt())
   val extent=min(item.extentX+.65f,width*.5f)
   return item.copy(centerX=state.center.coerceIn(x+extent,x+width-extent))
  }
