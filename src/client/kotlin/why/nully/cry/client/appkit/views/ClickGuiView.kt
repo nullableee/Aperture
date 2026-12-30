@@ -3,6 +3,7 @@ package why.nully.cry.client.appkit.views
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import why.nully.cry.client.appkit.controls.ClickSymbols
+import why.nully.cry.client.appkit.controls.ModuleIcons
 import why.nully.cry.client.appkit.controls.SpotlightSymbols
 import why.nully.cry.client.appkit.spotlight.SpotlightMode
 import why.nully.cry.client.appkit.spotlight.SpotlightViewOption
@@ -301,11 +302,13 @@ class ClickGuiView {
    f.fill(chip,9f,theme.chipBackground)
    f.label(actionText,chip.x+8f,editY,1.04f,chip.w-29f,subdued,lineCenter=true)
    val icon=PanelRect(chip.right-20f,editY-8f,16f,16f)
-   val tint=selectedFn?.let { moduleColors[it.category.ordinal] } ?: utilityColor(suggestion.icon)
-   f.gradient(icon,4f,blend(tint,theme.tileInk,0.12f),blend(tint,theme.chipTileBottom,0.24f))
-   f.stroke(icon,4f,0.35f,theme.chipTileStroke)
-   if (selectedFn!=null) ClickSymbols.section(f,icon.x+3.5f,icon.y+3.5f,selectedFn.category,theme.tileInk,9f)
-   else SpotlightSymbols.draw(f,icon.x+3.5f,icon.y+3.5f,9f,suggestion.icon,theme.tileInk)
+   if (selectedFn==null || !ModuleIcons.draw(f,icon,selectedFn.id,4f,.35f)) {
+    val tint=selectedFn?.let { moduleColors[it.category.ordinal] } ?: utilityColor(suggestion.icon)
+    f.gradient(icon,4f,blend(tint,theme.tileInk,0.12f),blend(tint,theme.chipTileBottom,0.24f))
+    f.stroke(icon,4f,0.35f,theme.chipTileStroke)
+    if (selectedFn!=null) ClickSymbols.section(f,icon.x+3.5f,icon.y+3.5f,selectedFn.category,theme.tileInk,9f)
+    else SpotlightSymbols.draw(f,icon.x+3.5f,icon.y+3.5f,9f,suggestion.icon,theme.tileInk)
+   }
   }
   SpotlightSymbols.draw(f,field.x+13.5f,editY-8f,16f,if (mode==SpotlightMode.search) "search" else mode.name,blend(subdued,ink,fieldHover))
   val placeholder=when (mode) {
@@ -411,12 +414,14 @@ class ClickGuiView {
      val indicator=PanelRect(tile.right-12.8f,tile.bottom-12.8f,9f,9f)
      val indicatorHit=indicator.inset(-2f)
      val hot=over(options,hit,!indicatorHit.contains(mx,my))
-     val base=blend(tint,theme.gridBase,0.65f)
      f.shadow(PanelRect(tile.x,tile.y+1f,tile.w,tile.h),10f,1.6f,theme.gridShadow)
-     f.gradient(tile,10f,blend(base,theme.gridTop,0.28f),blend(base,theme.gridBottom,0.20f))
-     f.stroke(tile,10f,0.50f,theme.gridStroke)
+     if (!ModuleIcons.draw(f,tile,fn.id,10f,.5f)) {
+      val base=blend(tint,theme.gridBase,0.65f)
+      f.gradient(tile,10f,blend(base,theme.gridTop,0.28f),blend(base,theme.gridBottom,0.20f))
+      f.stroke(tile,10f,0.50f,theme.gridStroke)
+      ClickSymbols.section(f,tile.x+9f,tile.y+9f,fn.category,theme.tileInk,22f)
+     }
      if (chosen || hot>0.005f) f.stroke(tile.inset(-1.4f),11.4f,0.65f,if (chosen) theme.gridSelected else opacity(theme.gridHover,hot))
-     ClickSymbols.section(f,tile.x+9f,tile.y+9f,fn.category,theme.tileInk,22f)
      val mark=blend(theme.indicatorOff,accent,on)
      f.fill(indicator,indicator.w*0.5f,blend(mark,theme.tileInk,over(toggle,indicatorHit)*0.16f))
      f.stroke(indicator,indicator.w*0.5f,0.6f,theme.indicatorStroke)
@@ -438,9 +443,11 @@ class ClickGuiView {
      val hot=over(options,r,!bindHit.contains(mx,my) && !switchHit.contains(mx,my))
      if (!chosen && hot>0.005f) f.fill(r.inset(1.6f),6f,opacity(theme.rowHover,hot))
      val tile=PanelRect(r.x+7f,centerY-10f,20f,20f)
-     f.gradient(tile,5.2f,blend(tint,theme.tileTop,0.13f),blend(tint,theme.tileBottom,0.24f))
-     f.stroke(tile,5.2f,0.35f,theme.tileStroke)
-     ClickSymbols.section(f,tile.x+4.5f,tile.y+4.5f,fn.category,theme.tileInk,11f)
+     if (!ModuleIcons.draw(f,tile,fn.id,5.2f,.35f)) {
+      f.gradient(tile,5.2f,blend(tint,theme.tileTop,0.13f),blend(tint,theme.tileBottom,0.24f))
+      f.stroke(tile,5.2f,0.35f,theme.tileStroke)
+      ClickSymbols.section(f,tile.x+4.5f,tile.y+4.5f,fn.category,theme.tileInk,11f)
+     }
      val nameX=tile.right+8f
      val nameW=cap.x-nameX-7f
      f.label(entry.name,nameX,if (compactRows) centerY else centerY-5.3f,1.02f,nameW,ink,true,lineCenter=true)

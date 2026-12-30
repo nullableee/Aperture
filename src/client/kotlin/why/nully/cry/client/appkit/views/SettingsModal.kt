@@ -2,6 +2,7 @@ package why.nully.cry.client.appkit.views
 
 import net.minecraft.network.chat.Component
 import why.nully.cry.client.appkit.controls.ClickSymbols
+import why.nully.cry.client.appkit.controls.ModuleIcons
 import why.nully.cry.client.appkit.controls.SettingsControls
 import why.nully.cry.client.appkit.controls.SliderThumbMotion
 import why.nully.cry.client.appkit.controls.SliderThumbPose
@@ -168,10 +169,12 @@ internal class SettingsModal {
   f.stroke(panel,15f,0.75f,theme.modalStroke)
 
   val icon=PanelRect(inset+3f,9f,23f,23f)
-  val color=categoryColors[function.category.ordinal%categoryColors.size]
-  f.gradient(icon,6f,blend(color,white,0.14f),color)
-  f.stroke(icon,6f,0.55f,theme.modalIconStroke)
-  ClickSymbols.section(f,icon.x+5.4f,icon.y+5.4f,function.category,white,12.2f)
+  if (!ModuleIcons.draw(f,icon,function.id,6f,.55f)) {
+   val color=categoryColors[function.category.ordinal%categoryColors.size]
+   f.gradient(icon,6f,blend(color,white,0.14f),color)
+   f.stroke(icon,6f,0.55f,theme.modalIconStroke)
+   ClickSymbols.section(f,icon.x+5.4f,icon.y+5.4f,function.category,white,12.2f)
+  }
   val titleX=icon.right+8f
   val titleMax=w-titleX-inset
   text(name,titleX,15f,1.08f,titleMax,ink,true)
