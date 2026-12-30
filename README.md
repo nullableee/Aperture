@@ -14,15 +14,15 @@ Requires JDK 25.
 
 On the first visit to the Minecraft title screen, Aperture displays a Setup Assistant with **System**, **Dark** and **Light** appearances. System is selected by default for a fresh installation and follows the desktop appearance. The choice applies to all Aperture UI, including Spotlight, module settings and Dynamic Island, and to Aperture-styled vanilla controls; native Minecraft behavior and OS settings are unchanged. To change it later, open the Dynamic Island module's settings in Spotlight and choose **Appearance (all Aperture UI)**. The value indicates the selected preference, not the current effective color.
 
-After selecting an appearance, Continue opens a separate second step for **Frosted Glass** (matte blur) or **Liquid Glass** (refraction and Fresnel highlights), each with its own preview. Back preserves both selections; Done saves them together. The choice applies to Spotlight and its glass panels, inspectors and menus; change it later under **Glass material** in the Dynamic Island module settings. Liquid Glass is selected by default, including for existing configs without a glass preference.
+After selecting an appearance, Continue opens a separate second step for **Frosted Glass** (matte blur) or **Liquid Glass** (refraction and Fresnel highlights), each with its own preview. Continue opens a separate third step for **Glass blur multiplier**, with a live preview and a 0–200% slider. Back preserves all choices; Done saves them together. The choice applies to Spotlight and its glass panels, inspectors and menus; change it later under **Glass material** in the Dynamic Island module settings. Liquid Glass is selected by default, including for existing configs without a glass preference.
 
-The assistant saves both preferences in `config/aperture/conf.cfg` inside the current game directory (`run/config/aperture/conf.cfg` for the development client):
+The assistant saves all three preferences in `config/aperture/conf.cfg` inside the current game directory (`run/config/aperture/conf.cfg` for the development client):
 
 ```json
-{"theme":"system","glass":"liquid"}
+{"theme":"system","glass":"liquid","blur":1.0}
 ```
 
-The theme values are `system`, `dark` and `light`; glass values are `frosted` and `liquid`. Existing explicit choices are preserved, including through migration from a legacy `conf.cfg` in the game directory; the old file is not deleted. In System mode, bounded background reads check the XDG desktop portal (with GNOME/KDE fallbacks), macOS appearance preference or Windows app color-mode registry value every four seconds. If detection is unavailable, the last known appearance is retained (dark before the first successful reading). Explicit modes always override desktop changes. A missing or invalid preferred-theme file will trigger Setup Assistant if no valid legacy preference can be migrated.
+The theme values are `system`, `dark` and `light`; glass values are `frosted` and `liquid`. The global `blur` multiplier applies to both glass materials and Aperture’s explicit glass blur surfaces. 0 disables the blur kernel, 1 preserves the original, and 2 increases the radius; refraction remains independent. Existing configurations default to 1 without prompting setup again. Adjust it later under **Glass blur multiplier** in Dynamic Island settings. Existing explicit choices are preserved, including through migration from a legacy `conf.cfg` in the game directory; the old file is not deleted. In System mode, bounded background reads check the XDG desktop portal (with GNOME/KDE fallbacks), macOS appearance preference or Windows app color-mode registry value every four seconds. If detection is unavailable, the last known appearance is retained (dark before the first successful reading). Explicit modes always override desktop changes. A missing or invalid preferred-theme file will trigger Setup Assistant if no valid legacy preference can be migrated.
 
 ## Vanilla controls
 

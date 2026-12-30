@@ -22,6 +22,8 @@ import why.nully.cry.client.core.functions.Function
 import why.nully.cry.client.core.settings.BooleanSetting
 import why.nully.cry.client.core.settings.ChoiceOption
 import why.nully.cry.client.core.settings.ExternalChoiceSetting
+import why.nully.cry.client.core.settings.ExternalFloatSetting
+import why.nully.cry.client.core.config.BlurPreference
 import why.nully.cry.client.core.config.AppearancePreference
 import why.nully.cry.client.core.config.AppearanceStore
 import why.nully.cry.client.core.config.GlassPreference
@@ -35,6 +37,9 @@ class DynamicIsland:Function("Dynamic Island",Category.hud,"Live activities in a
   listOf(ChoiceOption("frosted","Frosted Glass"),ChoiceOption("liquid","Liquid Glass")),
   "Choose between matte blur and refractive Liquid Glass",
   { AppearanceStore.glassPreference.name },{ AppearanceStore.chooseGlass(GlassPreference.valueOf(it)) }))
+ private val blur=setting(ExternalFloatSetting("blur","Glass blur multiplier",BlurPreference.DEFAULT,BlurPreference.MIN,BlurPreference.MAX,BlurPreference.STEP,
+  "Adjust the blur shared by Frosted Glass and Liquid Glass",
+  { AppearanceStore.blurMultiplier },{ AppearanceStore.chooseBlur(it) }))
  private val idle=setting(BooleanSetting("idle","Show idle capsule",true,"Keep a minimal island visible when no activities are running"))
  private val timers=setting(BooleanSetting("timers","Timers",true,"Show Spotlight countdown and completion"))
  private val stopwatch=setting(BooleanSetting("stopwatch","Stopwatch",true,"Show elapsed time from Spotlight"))

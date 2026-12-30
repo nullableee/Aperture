@@ -3,31 +3,36 @@ package why.nully.cry.client.appkit.views
 import why.nully.cry.client.appkit.layout.PanelRect
 import why.nully.cry.client.core.config.Appearance
 import why.nully.cry.client.core.config.AppearancePreference
+import why.nully.cry.client.core.config.BlurPreference
 import why.nully.cry.client.core.config.GlassPreference
 import why.nully.cry.client.graphics.animation.MotionClock
 import why.nully.cry.client.graphics.animation.MotionSpring
 import why.nully.cry.client.graphics.animation.MotionSpringStyle
 import why.nully.cry.client.graphics.rendering.Render2D
+import why.nully.cry.client.graphics.materials.GlassMaterial
+import kotlin.math.roundToInt
 import why.nully.cry.client.graphics.rendering.text.MsdfText
 import why.nully.cry.client.graphics.rendering.text.MsdfWeight
 import kotlin.math.min
 
 internal enum class SetupTarget(val preference:AppearancePreference?=null,val glass:GlassPreference?=null) {
  system(AppearancePreference.system),dark(AppearancePreference.dark),light(AppearancePreference.light),
- frosted(glass=GlassPreference.frosted),liquid(glass=GlassPreference.liquid),backButton,continueButton;
+ frosted(glass=GlassPreference.frosted),liquid(glass=GlassPreference.liquid),blurSlider,backButton,continueButton;
 
  fun selected(theme:AppearancePreference,material:GlassPreference)=preference==theme || glass==material
 }
 
 internal enum class SetupStage(val choices:List<SetupTarget>,val actions:List<SetupTarget>) {
  appearance(listOf(SetupTarget.system,SetupTarget.dark,SetupTarget.light),listOf(SetupTarget.continueButton)),
- material(listOf(SetupTarget.frosted,SetupTarget.liquid),listOf(SetupTarget.backButton,SetupTarget.continueButton));
+ material(listOf(SetupTarget.frosted,SetupTarget.liquid),listOf(SetupTarget.backButton,SetupTarget.continueButton)),
+ blur(listOf(SetupTarget.blurSlider),listOf(SetupTarget.backButton,SetupTarget.continueButton));
 
  val targets=choices+actions
 }
 
 internal data class SetupLabels(val title:String,val subtitle:String,val system:String,val light:String,val dark:String,val continueText:String,
- val error:String,val preview:String,val material:String,val materialSubtitle:String,val frosted:String,val liquid:String,val back:String,val done:String,val step:String)
+ val error:String,val preview:String,val material:String,val materialSubtitle:String,val frosted:String,val liquid:String,val back:String,val done:String,val step:String,
+ val blur:String,val blurSubtitle:String)
 
 internal data class SetupLayout(val x:Float,val y:Float,val scale:Float,val stage:SetupStage) {
  fun rect(x:Float,y:Float,w:Float,h:Float)=PanelRect(this.x+x*scale,this.y+y*scale,w*scale,h*scale)
@@ -37,10 +42,16 @@ internal data class SetupLayout(val x:Float,val y:Float,val scale:Float,val stag
   SetupTarget.light -> rect(331f,99f,137f,112f)
   SetupTarget.frosted -> rect(25f,99f,213f,110f)
   SetupTarget.liquid -> rect(255f,99f,213f,110f)
+  SetupTarget.blurSlider -> rect(93f,187f,307f,27f)
   SetupTarget.backButton -> rect(124.5f,237f,112f,25f)
   SetupTarget.continueButton -> rect(if (stage==SetupStage.appearance) 190.5f else 256.5f,237f,112f,25f)
  }
  fun hit(x:Float,y:Float)=stage.targets.firstOrNull { target(it).contains(x,y) }
+ fun blurFraction(px:Float):Float? {
+  if (stage!=SetupStage.blur || !px.isFinite()) return null
+  val track=rect(105f,198f,283f,5f)
+  return ((px-track.x)/track.w).coerceIn(0f,1f)
+ }
  companion object {
   const val width=493f
   const val height=288f
@@ -60,6 +71,10 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
   MotionSpring.preset(if (it.selected(initial,material)) 1f else 0f,MotionSpringStyle.snappy,0.22f)
  }
  private var stage=SetupStage.appearance
+ private val sliderHold=MotionSpring.preset(0f,MotionSpringStyle.snappy,0.22f)
+ private var selectedMaterial=material
+ private var selectedAppearance=initial.resolve(system)
+ private var selectedBlur=BlurPreference.DEFAULT
  private var layout:SetupLayout?=null
  private var systemDark=system==Appearance.dark
  private var hovered:SetupTarget?=null
@@ -67,12 +82,15 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
  fun switchStage(value:SetupStage) {
   if (stage==value) return
   stage=value;layout=null;hovered=null
+  sliderHold.snap(0f)
   entrance.snap(0.65f)
  }
 
- fun frame(width:Int,height:Int,x:Float,y:Float,value:AppearancePreference,material:GlassPreference,system:Appearance) {
+ fun frame(width:Int,height:Int,x:Float,y:Float,value:AppearancePreference,material:GlassPreference,blur:Float,dragging:Boolean,system:Appearance) {
   val dt=clock.tick().coerceAtMost(0.1f)
   systemDark=system==Appearance.dark
+  selectedAppearance=value.resolve(system);selectedMaterial=material;selectedBlur=blur
+  sliderHold.step(if (dragging) 1f else 0f,dt)
   entrance.step(1f,dt)
   appearance.step(if (value.resolve(system)==Appearance.dark) 1f else 0f,dt)
   for ((target,spring) in choices) spring.step(if (target.selected(value,material)) 1f else 0f,dt)
@@ -81,6 +99,7 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
  }
 
  fun hit(x:Float,y:Float)=layout?.hit(x,y)
+ fun blurFraction(x:Float)=layout?.blurFraction(x)
 
  fun paint(canvas:Render2D,labels:SetupLabels,focus:SetupTarget?,error:Boolean) {
   val dark=appearance.progress
@@ -102,6 +121,12 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
    f.arc(246.5f,36f,9f,1.1f,-0.75f,4.35f,0xfff5f8ff.toInt())
    f.arc(246.5f,36f,5.5f,1.1f,0.6f,4.35f,0xfff5f8ff.toInt())
    f.circle(246.5f,36f,1.6f,0xffffffff.toInt())
+  } else if (stage==SetupStage.blur) {
+   for(i in 0..2) {
+    val y=29.5f+6.5f*i
+    f.fill(236.5f,y,20f,1.3f,0.65f,0xffdcecff.toInt())
+    f.circle(242f+5f*i,y+0.65f,2.2f,0xfff5f8ff.toInt())
+   }
   } else {
    f.fill(237.5f,29f,14f,14f,5f,0x55ffffff)
    f.stroke(237.5f,29f,14f,14f,5f,0.85f,0xffe6f4ff.toInt())
@@ -109,16 +134,25 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
    f.stroke(242.5f,34f,14f,14f,5f,0.85f,0xffe6f4ff.toInt())
   }
   val first=stage==SetupStage.appearance
-  f.text(if (first) labels.title else labels.material,246.5f,68f,16f,300f,title,MsdfWeight.semibold)
-  f.text(if (first) labels.subtitle else labels.materialSubtitle,246.5f,85f,9.3f,294f,subtle)
+  val last=stage==SetupStage.blur
+  f.text(when(stage) {
+   SetupStage.appearance -> labels.title
+   SetupStage.material -> labels.material
+   SetupStage.blur -> labels.blur
+  },246.5f,68f,16f,300f,title,MsdfWeight.semibold)
+  f.text(when(stage) {
+   SetupStage.appearance -> labels.subtitle
+   SetupStage.material -> labels.materialSubtitle
+   SetupStage.blur -> labels.blurSubtitle
+  },246.5f,85f,9.3f,294f,subtle)
   if (first) {
    option(f,SetupTarget.system,25f,systemDark,labels.system,labels.preview,choices.getValue(SetupTarget.system).progress,title,subtle,focus)
    option(f,SetupTarget.dark,178f,true,labels.dark,labels.preview,choices.getValue(SetupTarget.dark).progress,title,subtle,focus)
    option(f,SetupTarget.light,331f,false,labels.light,labels.preview,choices.getValue(SetupTarget.light).progress,title,subtle,focus)
-  } else {
+  } else if (!last) {
    glassOption(f,SetupTarget.frosted,25f,labels.frosted,choices.getValue(SetupTarget.frosted).progress,title,subtle,focus)
    glassOption(f,SetupTarget.liquid,255f,labels.liquid,choices.getValue(SetupTarget.liquid).progress,title,subtle,focus)
-  }
+  } else blurOption(f,dark,title,subtle,focus)
   if (error) f.text(labels.error,246.5f,222f,8.5f,300f,blend(0xffb32624.toInt(),0xffffada9.toInt(),dark))
   if (!first) {
    val back=SetupTarget.backButton
@@ -134,8 +168,35 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
   val a=if (hovered==button) 0xff438fff.toInt() else 0xff0879ef.toInt()
   val b=if (hovered==button) 0xff256ee9.toInt() else 0xff0868db.toInt()
   f.gradient(x,237f,112f,25f,8f,a,a,b,b)
-  f.text(if (first) labels.continueText else labels.done,x+56f,249.5f,10.5f,100f,0xffffffff.toInt(),MsdfWeight.medium)
+  f.text(if (last) labels.done else labels.continueText,x+56f,249.5f,10.5f,100f,0xffffffff.toInt(),MsdfWeight.medium)
   f.text(labels.step,246.5f,274f,8.5f,150f,subtle)
+ }
+
+ private fun blurOption(f:Surface,dark:Float,title:Int,subtle:Int,focus:SetupTarget?) {
+  f.gradient(96f,99f,301f,75f,9f,0xff33476d.toInt(),0xffb491ac.toInt(),0xff735e9b.toInt(),0xff578ba5.toInt())
+  for(i in 0..6) {
+   val x=107f+40f*i
+   f.fill(x,108f,18f,57f,7f,if (i%2==0) 0xffc7adc9.toInt() else 0xff739eae.toInt())
+  }
+  f.circle(158f,136f,23f,0xffb1d5ed.toInt())
+  f.circle(333f,136f,24f,0xff6d71b1.toInt())
+  val style=GuiPalette.of(selectedAppearance,selectedMaterial).paletteGlass
+  f.glass(139f,112f,215f,47f,16f,style,selectedBlur)
+  f.stroke(139f,112f,215f,47f,16f,0.65f,0x66ffffff)
+  f.text((selectedBlur*100f).roundToInt().toString()+"%",246.5f,185f,11f,100f,title,MsdfWeight.medium)
+  if (focus==SetupTarget.blurSlider) f.stroke(93f,190f,307f,23f,10f,1.1f,0xff77baff.toInt())
+  val x=105f;val width=283f;val progress=(selectedBlur-BlurPreference.MIN)/(BlurPreference.MAX-BlurPreference.MIN)
+  val center=x+width*progress
+  f.fill(x,198f,width,5f,2.5f,blend(0xffc9ced8.toInt(),0xff50545d.toInt(),dark))
+  if (center>x) f.fill(x,198f,center-x,5f,2.5f,0xff1683ff.toInt())
+  val held=sliderHold.progress
+  if (held>0.001f) f.droplet(center,200.5f,18f+held*15f,13f+held*5f,held,0xe6f7fbff.toInt(),0x9996c7f7.toInt(),0x77ffffff)
+  else {
+   f.shadow(center-7f,193.5f,14f,14f,7f,2f,0x33000000)
+   f.circle(center,200.5f,7f,0xfff5f7fb.toInt())
+  }
+  f.text("0%",105f,215f,8f,60f,subtle)
+  f.text("200%",388f,215f,8f,60f,subtle)
  }
 
  private fun option(f:Surface,target:SetupTarget,x:Float,dark:Boolean,label:String,placeholder:String,progress:Float,title:Int,subtle:Int,focus:SetupTarget?) {
@@ -244,6 +305,14 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
   }
   fun shadow(x:Float,y:Float,w:Float,h:Float,r:Float,sigma:Float,c:Int) {
    val p=l.rect(x,y,w,h);canvas.shadow(p.x,p.y,p.w,p.h,r*s,sigma*s,color(c),4f)
+  }
+  fun glass(x:Float,y:Float,w:Float,h:Float,r:Float,style:GlassMaterial,blur:Float) {
+   val p=l.rect(x,y,w,h)
+   canvas.refreshBackdrop()
+   canvas.glass(p.x,p.y,p.w,p.h,r*s,style.copy(opacity=style.opacity*alpha),power=4f,blurMultiplier=blur)
+  }
+  fun droplet(x:Float,y:Float,w:Float,h:Float,amount:Float,top:Int,bottom:Int,rim:Int) {
+   canvas.liquidDroplet(l.x+x*s,l.y+(y-h*0.5f)*s,w*s,h*s,amount*0.18f,0f,top,bottom,rim,alpha)
   }
   fun circle(x:Float,y:Float,r:Float,c:Int)=canvas.circle(l.x+x*s,l.y+y*s,r*s,color(c))
   fun arc(x:Float,y:Float,r:Float,th:Float,start:Float,sweep:Float,c:Int)=canvas.arc(l.x+x*s,l.y+y*s,r*s,th*s,start,sweep,color(c))

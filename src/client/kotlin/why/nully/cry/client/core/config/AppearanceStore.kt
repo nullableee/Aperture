@@ -9,6 +9,7 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import kotlin.math.roundToInt
 
 enum class Appearance {
  light,dark;
@@ -30,7 +31,19 @@ enum class AppearancePreference {
 
 enum class GlassPreference { frosted,liquid }
 
-internal data class AppearancePreferences(val theme:AppearancePreference,val glass:GlassPreference)
+object BlurPreference {
+ const val DEFAULT=1f
+ const val MIN=0f
+ const val MAX=2f
+ const val STEP=0.05f
+ fun valid(value:Float)=value.isFinite() && value in MIN..MAX
+ fun fromFraction(fraction:Float):Float {
+  if (!fraction.isFinite()) return DEFAULT
+  return ((fraction.coerceIn(0f,1f)*(MAX-MIN)/STEP).roundToInt()*STEP+MIN).coerceIn(MIN,MAX)
+ }
+}
+
+internal data class AppearancePreferences(val theme:AppearancePreference,val glass:GlassPreference,val blur:Float=BlurPreference.DEFAULT)
 
 internal class AppearanceConfig(private val file:Path,private val legacy:Path?=null) {
  private fun readBytes(path:Path):ByteArray? {
@@ -50,7 +63,10 @@ internal class AppearanceConfig(private val file:Path,private val legacy:Path?=n
  private fun preferences(obj:JsonObject?):AppearancePreferences? {
   val theme=AppearancePreference.entries.firstOrNull { it.name==field(obj,"theme") } ?: return null
   val glass=GlassPreference.entries.firstOrNull { it.name==field(obj,"glass") } ?: GlassPreference.liquid
-  return AppearancePreferences(theme,glass)
+  val blur=try {
+   obj?.get("blur")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asFloat?.takeIf(BlurPreference::valid)
+  } catch (_:NumberFormatException) { null }
+  return AppearancePreferences(theme,glass,blur ?: BlurPreference.DEFAULT)
  }
 
  fun read():AppearancePreference?=readPreferences()?.theme
@@ -63,11 +79,13 @@ internal class AppearanceConfig(private val file:Path,private val legacy:Path?=n
   return if (Files.notExists(file,LinkOption.NOFOLLOW_LINKS)) saved else preferences(parse(readBytes(file)))
  }
 
- @JvmOverloads fun write(theme:AppearancePreference,glass:GlassPreference?=null):Boolean {
+ @JvmOverloads fun write(theme:AppearancePreference,glass:GlassPreference?=null,blur:Float?=null):Boolean {
+  if (blur!=null && !BlurPreference.valid(blur)) return false
   val obj=if (Files.notExists(file,LinkOption.NOFOLLOW_LINKS)) JsonObject()
   else parse(readBytes(file) ?: return false) ?: JsonObject()
   obj.addProperty("theme",theme.name)
   if (glass!=null) obj.addProperty("glass",glass.name)
+  if (blur!=null) obj.addProperty("blur",blur)
   val data=(obj.toString()+"\n").toByteArray(Charsets.UTF_8)
   return publish(data,replace=true)
  }
@@ -99,6 +117,7 @@ object AppearanceStore {
  @Volatile private var selected=AppearancePreferences(AppearancePreference.system,GlassPreference.liquid)
  val preference:AppearancePreference get()=selected.theme
  val glassPreference:GlassPreference get()=selected.glass
+ val blurMultiplier:Float get()=selected.blur
  private val detector by lazy { SystemAppearanceDetector.host() }
  private val monitor by lazy { SystemAppearanceMonitor(detector::detect) }
  val systemAppearance:Appearance get()=monitor.last
@@ -122,18 +141,28 @@ object AppearanceStore {
 
  @Synchronized fun choose(theme:AppearancePreference):Boolean {
   if (!loaded) load()
-  return choose(theme,glassPreference)
+  return choose(theme,glassPreference,blurMultiplier)
  }
 
  @Synchronized fun chooseGlass(glass:GlassPreference):Boolean {
   if (!loaded) load()
-  return choose(preference,glass)
+  return choose(preference,glass,blurMultiplier)
+ }
+
+ @Synchronized fun chooseBlur(blur:Float):Boolean {
+  if (!loaded) load()
+  return choose(preference,glassPreference,blur)
  }
 
  @Synchronized fun choose(theme:AppearancePreference,glass:GlassPreference):Boolean {
   if (!loaded) load()
-  if (!config.write(theme,glass)) return false
-  selected=AppearancePreferences(theme,glass)
+  return choose(theme,glass,blurMultiplier)
+ }
+
+ @Synchronized fun choose(theme:AppearancePreference,glass:GlassPreference,blur:Float):Boolean {
+  if (!loaded) load()
+  if (!config.write(theme,glass,blur)) return false
+  selected=AppearancePreferences(theme,glass,blur)
   configured=true
   poll()
   return true

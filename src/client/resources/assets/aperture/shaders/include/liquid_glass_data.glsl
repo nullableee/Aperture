@@ -7,4 +7,5 @@ layout(std140) uniform GlassData {
  vec4 profile;
  vec4 lens;
  vec4 lighting;
+ vec4 blurControl;
 };

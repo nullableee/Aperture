@@ -43,12 +43,13 @@ data class GlassMaterial(
  }
 }
 
-data class GlassDraw(
+data class GlassDraw @JvmOverloads constructor(
  val x: Float,
  val y: Float,
  val width: Float,
  val height: Float,
  val radius: Float,
  val material: GlassMaterial=GlassMaterial.regular,
- val power: Float=4f
+ val power: Float=4f,
+ val blurMultiplier:Float?=null
 )

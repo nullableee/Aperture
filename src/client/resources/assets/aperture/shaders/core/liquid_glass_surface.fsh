@@ -12,6 +12,18 @@ layout(location=0) in vec2 local;
 layout(location=1) in vec2 screen;
 layout(location=0) out vec4 pixel;
 
+vec3 softSample(vec2 uv) {
+ if (blurControl.x<=0.0) return texture(Sharp,uv).rgb;
+ vec3 soft=texture(Soft,uv).rgb;
+ return blurControl.x>=1.0?soft:mix(texture(Sharp,uv).rgb,soft,blurControl.x);
+}
+
+vec3 blurredSample(vec2 uv) {
+ if (blurControl.x<=0.0) return texture(Sharp,uv).rgb;
+ vec3 soft=apertureUpsample(Soft,uv);
+ return blurControl.x>=1.0?soft:mix(texture(Sharp,uv).rgb,soft,blurControl.x);
+}
+
 void main() {
  vec2 halfSize=panel.zw*0.5;
  float d=apertureCornerDistance(local,halfSize,profile.x,profile.y);
@@ -19,7 +31,7 @@ void main() {
  float coverage=clamp(0.5-d/aa,0.0,1.0);
  if (lighting.w>1.5) {
   if (coverage<=0.0) discard;
-  pixel=vec4(apertureUpsample(Soft,screen),coverage*optics.z);
+  pixel=vec4(blurredSample(screen),coverage*optics.z);
   return;
  }
 
@@ -37,7 +49,7 @@ void main() {
   float shadowDistance=apertureCornerDistance(local-castDirection*(bevel*0.16),halfSize,profile.x,profile.y);
   float falloff=1.0-smoothstep(0.0,spread,max(shadowDistance,0.0));
   if (falloff>0.0) {
-   vec3 underneath=texture(Soft,screen).rgb;
+   vec3 underneath=softSample(screen);
    float adaptive=mix(0.68,1.0,smoothstep(0.12,0.65,glassLuma(underneath)));
    shadow=profile.w*falloff*falloff*adaptive*(1.0-coverage)*optics.z;
    shadowColor=underneath*0.10;
@@ -77,11 +89,14 @@ void main() {
  }
 
  vec3 scene=clear;
- if (clarity<0.9999) scene=mix(apertureUpsample(Soft,uv),clear,clarity);
+ if (blurControl.x>0.0 && clarity<0.9999) {
+  float effectiveClarity=blurControl.x>=1.0?clarity:1.0-(1.0-clarity)*blurControl.x;
+  scene=mix(apertureUpsample(Soft,uv),clear,effectiveClarity);
+ }
  vec3 ambient=scene;
  if (lighting.x>0.0 && slope>0.015) {
   float reach=depth+min(bevel*0.6+refraction*0.4,18.0);
-  ambient=texture(Soft,screen+glassScreenOffset(outward*reach)).rgb;
+  ambient=softSample(screen+glassScreenOffset(outward*reach));
  }
  float spill=lighting.x*smoothstep(0.02,0.78,slope);
  vec3 tintColor=clamp(tint.rgb+(ambient-vec3(glassLuma(ambient)))*spill*0.3,0.0,1.0);

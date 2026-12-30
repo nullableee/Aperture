@@ -26,8 +26,9 @@ class SystemAppearanceProbe {
  }
  static final class Fixture extends Function {
   final ExternalChoiceSetting appearance,glass;
+  final ExternalFloatSetting blur;
   final BooleanSetting regular;
-  Fixture(AtomicReference<String> preference,AtomicReference<String> material,AtomicInteger writes) {
+  Fixture(AtomicReference<String> preference,AtomicReference<String> material,AtomicReference<Float> strength,AtomicInteger writes) {
    super("Fixture",Category.visual);
    appearance=setting(new ExternalChoiceSetting("appearance","Appearance","system",
     List.of(new ChoiceOption("system","System"),new ChoiceOption("dark","Dark"),new ChoiceOption("light","Light")),
@@ -35,6 +36,7 @@ class SystemAppearanceProbe {
    glass=setting(new ExternalChoiceSetting("glass","Glass material","liquid",
     List.of(new ChoiceOption("frosted","Frosted Glass"),new ChoiceOption("liquid","Liquid Glass")),
     "Global",material::get,id->{writes.incrementAndGet();material.set(id);return true;}),()->true);
+   blur=setting(new ExternalFloatSetting("blur","Glass blur multiplier",1f,0f,2f,.05f,"Global",strength::get,value->{writes.incrementAndGet();strength.set(value);return true;}),()->true);
    regular=setting(new BooleanSetting("ordinary","Ordinary",false,""),()->true);
   }
  }
@@ -79,10 +81,12 @@ class SystemAppearanceProbe {
 
   AtomicReference<AppearancePreference> saved=new AtomicReference<>();
   AtomicReference<GlassPreference> savedGlass=new AtomicReference<>();
+  AtomicReference<Float> savedBlur=new AtomicReference<>();
   AtomicInteger attempts=new AtomicInteger();
-  SetupSelection selection=new SetupSelection(AppearancePreference.system,GlassPreference.liquid,(p,g)->{attempts.incrementAndGet();saved.set(p);savedGlass.set(g);return true;});
-  expect(selection.getStage()==SetupStage.appearance && selection.getSelected()==AppearancePreference.system && selection.getSelectedGlass()==GlassPreference.liquid && selection.getFocus()==SetupTarget.system);
+  SetupSelection selection=new SetupSelection(AppearancePreference.system,GlassPreference.liquid,1f,(p,g,b)->{attempts.incrementAndGet();saved.set(p);savedGlass.set(g);savedBlur.set(b);return true;});
+  expect(selection.getStage()==SetupStage.appearance && selection.getSelected()==AppearancePreference.system && selection.getSelectedGlass()==GlassPreference.liquid && selection.getSelectedBlur()==1f && selection.getFocus()==SetupTarget.system);
   expect(!selection.activate(SetupTarget.frosted) && !selection.activate(SetupTarget.backButton) && selection.getFocus()==SetupTarget.system && selection.getSelectedGlass()==GlassPreference.liquid);
+  selection.setBlurFraction(0f);expect(selection.getSelectedBlur()==1f);
   selection.horizontal(1);expect(selection.getSelected()==AppearancePreference.dark);
   selection.horizontal(1);expect(selection.getSelected()==AppearancePreference.light);
   selection.horizontal(1);expect(selection.getSelected()==AppearancePreference.system);
@@ -100,20 +104,42 @@ class SystemAppearanceProbe {
   selection.down();expect(!selection.activate(selection.getFocus()) && selection.getFocus()==SetupTarget.frosted && selection.getStage()==SetupStage.material);
   selection.cycle(-1);expect(selection.getFocus()==SetupTarget.continueButton);
   selection.up();expect(selection.getFocus()==SetupTarget.frosted);
-  selection.down();expect(selection.activate(selection.getFocus()) && saved.get()==AppearancePreference.dark && savedGlass.get()==GlassPreference.frosted && attempts.get()==1);
-  SetupSelection failed=new SetupSelection(AppearancePreference.dark,GlassPreference.liquid,(p,g)->false);
+  selection.down();expect(!selection.activate(selection.getFocus()) && selection.getStage()==SetupStage.blur && selection.getFocus()==SetupTarget.blurSlider && attempts.get()==0);
+  expect(!selection.activate(SetupTarget.system) && selection.getSelected()==AppearancePreference.dark);
+  selection.setBlurFraction(0f);expect(selection.getSelectedBlur()==0f);
+  selection.setBlurFraction(Float.NaN);expect(selection.getSelectedBlur()==0f);
+  selection.horizontal(1);expect(Math.abs(selection.getSelectedBlur()-.05f)<.00001f);
+  selection.setBlurFraction(1.5f);expect(selection.getSelectedBlur()==2f);
+  selection.horizontal(1);expect(selection.getSelectedBlur()==2f);
+  selection.setBlurFraction(.75f);expect(selection.getSelectedBlur()==1.5f);
+  selection.activate(SetupTarget.backButton);expect(selection.getStage()==SetupStage.material && selection.getSelectedGlass()==GlassPreference.frosted && selection.getSelectedBlur()==1.5f && attempts.get()==0);
+  selection.activate(SetupTarget.continueButton);expect(selection.getStage()==SetupStage.blur && selection.getFocus()==SetupTarget.blurSlider && selection.getSelectedBlur()==1.5f);
+  selection.cycle(1);expect(selection.getFocus()==SetupTarget.backButton);
+  selection.horizontal(1);expect(selection.getFocus()==SetupTarget.continueButton && attempts.get()==0);
+  selection.up();expect(selection.getFocus()==SetupTarget.blurSlider);
+  selection.down();expect(selection.activate(selection.getFocus()) && saved.get()==AppearancePreference.dark && savedGlass.get()==GlassPreference.frosted && savedBlur.get()==1.5f && attempts.get()==1);
+  SetupSelection failed=new SetupSelection(AppearancePreference.dark,GlassPreference.liquid,1f,(p,g,b)->false);
   failed.activate(SetupTarget.light);
   expect(!failed.activate(SetupTarget.continueButton) && !failed.getError() && failed.getStage()==SetupStage.material);
   failed.activate(SetupTarget.frosted);
-  expect(!failed.activate(SetupTarget.continueButton) && failed.getError() && failed.getStage()==SetupStage.material);
-  expect(failed.getSelected()==AppearancePreference.light && failed.getSelectedGlass()==GlassPreference.frosted);
-  failed.activate(SetupTarget.backButton);expect(!failed.getError() && failed.getFocus()==SetupTarget.light && failed.getSelectedGlass()==GlassPreference.frosted);
+  expect(!failed.activate(SetupTarget.continueButton) && !failed.getError() && failed.getStage()==SetupStage.blur);
+  failed.setBlurFraction(.8f);
+  expect(!failed.activate(SetupTarget.continueButton) && failed.getError() && failed.getStage()==SetupStage.blur);
+  expect(failed.getSelected()==AppearancePreference.light && failed.getSelectedGlass()==GlassPreference.frosted && Math.abs(failed.getSelectedBlur()-1.6f)<.00001f);
+  failed.activate(SetupTarget.backButton);expect(!failed.getError() && failed.getFocus()==SetupTarget.frosted && failed.getSelectedGlass()==GlassPreference.frosted);
+  failed.activate(SetupTarget.backButton);expect(failed.getFocus()==SetupTarget.light);
   failed.activate(SetupTarget.continueButton);
   failed.activate(SetupTarget.liquid);expect(!failed.getError() && failed.getSelectedGlass()==GlassPreference.liquid);
+  failed.activate(SetupTarget.continueButton);expect(Math.abs(failed.getSelectedBlur()-1.6f)<.00001f);
   for(float[] dimensions:new float[][]{{800f,600f},{320f,180f},{853f,420f}}){
    for(var stage:SetupStage.values()){
     SetupLayout layout=SetupLayout.Companion.fit(dimensions[0],dimensions[1],stage,7f);
-    expect(stage.getTargets().size()==4 && layout.getStage()==stage);
+    expect(stage.getTargets().size()==(stage==SetupStage.blur?3:4) && layout.getStage()==stage);
+    if(stage==SetupStage.blur) {
+     var track=layout.rect(105f,198f,283f,5f);
+     expect(layout.blurFraction(track.getX()-1f)==0f && layout.blurFraction(track.getX()+track.getW()+1f)==1f);
+     expect(Math.abs(layout.blurFraction(track.getX()+track.getW()/2)-.5f)<.00001f && layout.blurFraction(Float.NaN)==null);
+    }else expect(layout.blurFraction(100f)==null);
     for(var target:stage.getTargets()){
      var r=layout.target(target);
      expect(layout.hit(r.getX()+r.getW()/2,r.getY()+r.getH()/2)==target);
@@ -129,17 +155,24 @@ class SystemAppearanceProbe {
 
   Path dir=Files.createTempDirectory("system-appearance-fixture-");
   try {
-   Files.writeString(dir.resolve("settings.json"),"{\"version\":1,\"functions\":{\"fixture\":{\"appearance\":\"dark\",\"glass\":\"frosted\",\"ordinary\":true}}}");
+   Files.writeString(dir.resolve("settings.json"),"{\"version\":1,\"functions\":{\"fixture\":{\"appearance\":\"dark\",\"glass\":\"frosted\",\"blur\":2.0,\"ordinary\":true}}}");
    AtomicReference<String> preference=new AtomicReference<>("light"),material=new AtomicReference<>("liquid");AtomicInteger writes=new AtomicInteger();
-   Fixture fn=new Fixture(preference,material,writes);
+   AtomicReference<Float> strength=new AtomicReference<>(1f);
+   Fixture fn=new Fixture(preference,material,strength,writes);
    SettingsConfig settings=new SettingsConfig(dir);
    settings.load(List.of(fn));
-   expect(writes.get()==0 && fn.appearance.getValue().equals("light") && fn.glass.getValue().equals("liquid") && fn.regular.getValue());
-   expect(settings.save(List.of(fn)) && !Files.readString(dir.resolve("settings.json")).contains("\"appearance\"") && !Files.readString(dir.resolve("settings.json")).contains("\"glass\""));
+   expect(writes.get()==0 && fn.appearance.getValue().equals("light") && fn.glass.getValue().equals("liquid") && fn.blur.getValue()==1f && fn.regular.getValue());
+   expect(settings.save(List.of(fn)) && !Files.readString(dir.resolve("settings.json")).contains("\"appearance\"") && !Files.readString(dir.resolve("settings.json")).contains("\"glass\"") && !Files.readString(dir.resolve("settings.json")).contains("\"blur\""));
    ChoiceMenuSelection choice=new ChoiceMenuSelection();choice.open(fn.appearance);
    expect(!choice.confirm(fn.appearance,"dark") && fn.appearance.getValue().equals("light"));
    expect(choice.confirm(fn.appearance,"system") && fn.appearance.getValue().equals("system"));
    choice.open(fn.glass);expect(choice.confirm(fn.glass,"frosted") && fn.glass.getValue().equals("frosted"));
+   var before=writes.get();
+   fn.blur.setFraction(.5f);expect(writes.get()==before && fn.blur.getValue()==1f);
+   fn.blur.setFraction(.75f);expect(writes.get()==before+1 && fn.blur.getValue()==1.5f);
+   fn.blur.setFraction(.751f);expect(writes.get()==before+1 && fn.blur.getValue()==1.5f);
+   expect(settings.save(List.of(fn)) && !Files.readString(dir.resolve("settings.json")).contains("\"blur\""));
+   settings.load(List.of(fn));expect(fn.blur.getValue()==1.5f && writes.get()==before+1);
   } finally {try(var paths=Files.walk(dir)){
    for(Path p:paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(p);
   }}

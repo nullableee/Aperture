@@ -3,7 +3,7 @@ package why.nully.cry.client.core.settings
 import com.google.gson.JsonPrimitive
 import kotlin.math.round
 
-class FloatSetting(id:String,label:String,default:Float,val min:Float,val max:Float,val step:Float,description:String=""):
+open class FloatSetting(id:String,label:String,default:Float,val min:Float,val max:Float,val step:Float,description:String=""):
  Setting<Float>(id,label,snap(default,min,max,step),description) {
  init { require(default.isFinite()) }
 
@@ -25,4 +25,14 @@ class FloatSetting(id:String,label:String,default:Float,val min:Float,val max:Fl
    return (min.toDouble()+round(n)*step).coerceIn(min.toDouble(),max.toDouble()).toFloat()
   }
  }
+}
+internal class ExternalFloatSetting(id:String,label:String,default:Float,min:Float,max:Float,step:Float,description:String,
+ private val read:()->Float,private val write:(Float)->Boolean):FloatSetting(id,label,default,min,max,step,description) {
+ override val storedWithModule=false
+ override var value:Float
+  get()=read()
+  set(value) {
+   val next=normalize(value)
+   if (next!=read()) write(next)
+  }
 }

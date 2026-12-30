@@ -160,8 +160,8 @@ class Render2D internal constructor(val width:Float,val height:Float,val scale:F
   glass(GlassDraw(x,y,width,height,radius,GlassMaterial.blur,power))
  }
 
- fun glass(x:Float,y:Float,width:Float,height:Float,radius:Float,material:GlassMaterial=GlassMaterial.regular,power:Float=4f) {
-  glass(GlassDraw(x,y,width,height,radius,material,power))
+ @JvmOverloads fun glass(x:Float,y:Float,width:Float,height:Float,radius:Float,material:GlassMaterial=GlassMaterial.regular,power:Float=4f,blurMultiplier:Float?=null) {
+  glass(GlassDraw(x,y,width,height,radius,material,power,blurMultiplier))
  }
 
  fun glass(x:Float,y:Float,width:Float,height:Float,radius:Float,power:Float=4f,preset:GlassMaterial=GlassMaterial.regular,configure:GlassSettings.()->Unit) {

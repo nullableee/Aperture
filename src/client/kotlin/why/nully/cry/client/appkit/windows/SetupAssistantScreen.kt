@@ -15,13 +15,17 @@ import why.nully.cry.client.appkit.views.SetupStage
 import why.nully.cry.client.appkit.views.SetupTarget
 import why.nully.cry.client.core.config.AppearancePreference
 import why.nully.cry.client.core.config.AppearanceStore
+import why.nully.cry.client.core.config.BlurPreference
 import why.nully.cry.client.core.config.GlassPreference
 import why.nully.cry.client.graphics.rendering.Render2D
+import kotlin.math.roundToInt
 
-internal class SetupSelection(initial:AppearancePreference,material:GlassPreference,private val save:(AppearancePreference,GlassPreference)->Boolean) {
+internal class SetupSelection(initial:AppearancePreference,material:GlassPreference,blur:Float,private val save:(AppearancePreference,GlassPreference,Float)->Boolean) {
  var selected=initial
   private set
  var selectedGlass=material
+  private set
+ var selectedBlur=blur.takeIf(BlurPreference::valid) ?: BlurPreference.DEFAULT
   private set
  var stage=SetupStage.appearance
   private set
@@ -37,14 +41,20 @@ internal class SetupSelection(initial:AppearancePreference,material:GlassPrefere
   when {
    preference!=null -> { selected=preference;error=false }
    glass!=null -> { selectedGlass=glass;error=false }
+   action==SetupTarget.blurSlider -> return false
    action==SetupTarget.backButton -> {
-    stage=SetupStage.appearance;focus=target(selected);error=false
+    stage=if (stage==SetupStage.blur) SetupStage.material else SetupStage.appearance
+    focus=if (stage==SetupStage.material) target(selectedGlass) else target(selected)
+    error=false
    }
    stage==SetupStage.appearance -> {
     stage=SetupStage.material;focus=target(selectedGlass);error=false
    }
+   stage==SetupStage.material -> {
+    stage=SetupStage.blur;focus=SetupTarget.blurSlider;error=false
+   }
    else -> {
-    if (save(selected,selectedGlass)) { error=false;return true }
+    if (save(selected,selectedGlass,selectedBlur)) { error=false;return true }
     error=true
    }
   }
@@ -56,7 +66,16 @@ internal class SetupSelection(initial:AppearancePreference,material:GlassPrefere
   focus=entries[Math.floorMod(entries.indexOf(focus)+step,entries.size)]
  }
 
+ fun setBlurFraction(fraction:Float) {
+  if (stage!=SetupStage.blur || !fraction.isFinite()) return
+  selectedBlur=BlurPreference.fromFraction(fraction);focus=SetupTarget.blurSlider;error=false
+ }
+
  fun horizontal(step:Int):SetupTarget {
+  if (focus==SetupTarget.blurSlider) {
+   setBlurFraction((selectedBlur+BlurPreference.STEP*step-BlurPreference.MIN)/(BlurPreference.MAX-BlurPreference.MIN))
+   return focus
+  }
   val choices=if (focus in stage.choices) stage.choices else stage.actions
   val next=choices[Math.floorMod(choices.indexOf(focus)+step,choices.size)]
   if (next in stage.choices) activate(next) else focus=next
@@ -67,7 +86,11 @@ internal class SetupSelection(initial:AppearancePreference,material:GlassPrefere
   if (focus in stage.choices) focus=SetupTarget.continueButton
  }
  fun up() {
-  if (focus in stage.actions) focus=if (stage==SetupStage.appearance) target(selected) else target(selectedGlass)
+  if (focus in stage.actions) focus=when (stage) {
+   SetupStage.appearance -> target(selected)
+   SetupStage.material -> target(selectedGlass)
+   SetupStage.blur -> SetupTarget.blurSlider
+  }
  }
 
  private fun target(value:AppearancePreference)=SetupTarget.entries.first { it.preference==value }
@@ -75,21 +98,33 @@ internal class SetupSelection(initial:AppearancePreference,material:GlassPrefere
 }
 
 internal class SetupAssistantScreen(private val previous:TitleScreen):Screen(text("title","Choose your appearance")) {
- private val selection=SetupSelection(AppearanceStore.preference,AppearanceStore.glassPreference,AppearanceStore::choose)
+ private val selection=SetupSelection(AppearanceStore.preference,AppearanceStore.glassPreference,AppearanceStore.blurMultiplier,AppearanceStore::choose)
  private val view=SetupAssistantView(selection.selected,selection.selectedGlass,AppearanceStore.systemAppearance)
  private var keyboardFocus=false
+ private var draggingBlur=false
  private val selected get()=selection.selected
  private val selectedGlass get()=selection.selectedGlass
+ private val selectedBlur get()=selection.selectedBlur
  private val focus get()=selection.focus
  private val first get()=selection.stage==SetupStage.appearance
- private fun step()=if (first) text("stepAppearance","Step 1 of 2") else text("stepMaterial","Step 2 of 2")
+ private val last get()=selection.stage==SetupStage.blur
+ private fun step()=when(selection.stage) {
+  SetupStage.appearance -> text("stepAppearance","Step 1 of 3")
+  SetupStage.material -> text("stepMaterial","Step 2 of 3")
+  SetupStage.blur -> text("stepBlur","Step 3 of 3")
+ }
+ private fun stageTitle()=when(selection.stage) {
+  SetupStage.appearance -> text("title","Choose your appearance")
+  SetupStage.material -> text("material","Choose your glass material")
+  SetupStage.blur -> text("blur","Choose your blur strength")
+ }
  private val error get()=selection.error
 
  override fun extractBackground(graphics:GuiGraphicsExtractor) {}
 
  override fun extractRenderState(graphics:GuiGraphicsExtractor) {
   val x=graphics.mouseX().toFloat();val y=graphics.mouseY().toFloat()
-  view.frame(width,height,x,y,selected,selectedGlass,AppearanceStore.systemAppearance)
+  view.frame(width,height,x,y,selected,selectedGlass,selectedBlur,draggingBlur,AppearanceStore.systemAppearance)
   if (view.hit(x,y)!=null) graphics.requestCursor(CursorTypes.POINTING_HAND)
  }
 
@@ -99,7 +134,8 @@ internal class SetupAssistantScreen(private val previous:TitleScreen):Screen(tex
    text("system","System").string,text("light","Light").string,text("dark","Dark").string,text("continue","Continue").string,
    text("error","Could not save your choice. Try again.").string,text("preview","Spotlight Search").string,
    text("material","Choose your glass material").string,text("materialSubtitle","Choose between soft matte blur and refractive glass.").string,
-   text("frosted","Frosted Glass").string,text("liquid","Liquid Glass").string,text("back","Back").string,text("done","Done").string,step().string)
+   text("frosted","Frosted Glass").string,text("liquid","Liquid Glass").string,text("back","Back").string,text("done","Done").string,step().string,
+   text("blur","Choose your blur strength").string,text("blurSubtitle","Adjust the blur shared by both glass materials.").string)
   view.paint(canvas,labels,focus.takeIf { keyboardFocus },error)
  }
 
@@ -107,6 +143,7 @@ internal class SetupAssistantScreen(private val previous:TitleScreen):Screen(tex
   val before=selection.stage
   if (selection.activate(target)) minecraft.gui.setScreen(previous)
   else if (before!=selection.stage) {
+   draggingBlur=false
    view.switchStage(selection.stage)
    scheduleNarration()
   }
@@ -115,8 +152,23 @@ internal class SetupAssistantScreen(private val previous:TitleScreen):Screen(tex
  override fun mouseClicked(event:MouseButtonEvent,doubleClick:Boolean):Boolean {
   if (event.isLeftMouse && !doubleClick) {
    keyboardFocus=false
-   view.hit(event.x().toFloat(),event.y().toFloat())?.let(::activate)
+   val x=event.x().toFloat();val y=event.y().toFloat()
+   val hit=view.hit(x,y)
+   if (hit==SetupTarget.blurSlider) {
+    draggingBlur=true
+    view.blurFraction(x)?.let(selection::setBlurFraction)
+   } else hit?.let(::activate)
   }
+  return true
+ }
+
+ override fun mouseDragged(event:MouseButtonEvent,dx:Double,dy:Double):Boolean {
+  if (draggingBlur && event.isLeftMouse) view.blurFraction(event.x().toFloat())?.let(selection::setBlurFraction)
+  return true
+ }
+
+ override fun mouseReleased(event:MouseButtonEvent):Boolean {
+  if (event.isLeftMouse) draggingBlur=false
   return true
  }
 
@@ -133,7 +185,7 @@ internal class SetupAssistantScreen(private val previous:TitleScreen):Screen(tex
   return true
  }
 
- override fun getNarrationMessage():Component=step().copy().append(". ").append(if (first) text("title","Choose your appearance") else text("material","Choose your glass material"))
+ override fun getNarrationMessage():Component=step().copy().append(". ").append(stageTitle())
 
  override fun updateNarrationState(output:NarrationElementOutput) {
   super.updateNarrationState(output)
@@ -143,8 +195,9 @@ internal class SetupAssistantScreen(private val previous:TitleScreen):Screen(tex
    SetupTarget.dark -> text("dark","Dark")
    SetupTarget.frosted -> text("frosted","Frosted Glass")
    SetupTarget.liquid -> text("liquid","Liquid Glass")
+   SetupTarget.blurSlider -> text("blurValue","Blur strength").copy().append(": "+(selectedBlur*100f).roundToInt()+"%")
    SetupTarget.backButton -> text("back","Back")
-   SetupTarget.continueButton -> if (first) text("continue","Continue") else text("done","Done")
+   SetupTarget.continueButton -> if (last) text("done","Done") else text("continue","Continue")
   }
   val active=focus.selected(selected,selectedGlass)
   output.add(NarratedElementType.POSITION,if (active) label.copy().append(", ").append(text("selected","Selected")) else label)

@@ -1,6 +1,7 @@
 import why.nully.cry.client.core.config.AppearancePreference;
 import why.nully.cry.client.core.config.AppearanceConfig;
 import why.nully.cry.client.core.config.GlassPreference;
+import why.nully.cry.client.core.config.BlurPreference;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.LinkOption;
@@ -25,29 +26,43 @@ class AppearanceMigrationProbe {
    AppearanceConfig config=new AppearanceConfig(target,legacy);
    expect(config.read()==AppearancePreference.light);
    expect(Files.readString(target).equals(ORIGINAL));
-   expect(config.readPreferences().getGlass()==GlassPreference.liquid);
+   expect(config.readPreferences().getGlass()==GlassPreference.liquid && config.readPreferences().getBlur()==1f);
    expect(Files.readString(legacy).equals(ORIGINAL));
    expect(config.write(AppearancePreference.dark) && config.read()==AppearancePreference.dark);
    expect(Files.readString(target).contains("\"future\":{\"enabled\":true}"));
    expect(Files.readString(legacy).equals(ORIGINAL));
    expect(config.read()==AppearancePreference.dark);
    expect(config.write(AppearancePreference.system) && config.read()==AppearancePreference.system);
-   expect(config.write(AppearancePreference.light,GlassPreference.frosted));
-   expect(config.readPreferences().getTheme()==AppearancePreference.light && config.readPreferences().getGlass()==GlassPreference.frosted);
+   expect(config.write(AppearancePreference.light,GlassPreference.frosted,1.65f));
+   expect(config.readPreferences().getTheme()==AppearancePreference.light && config.readPreferences().getGlass()==GlassPreference.frosted && config.readPreferences().getBlur()==1.65f);
    expect(Files.readString(target).contains("\"future\":{\"enabled\":true}"));
-   expect(config.write(AppearancePreference.dark) && config.readPreferences().getGlass()==GlassPreference.frosted);
-   expect(config.write(AppearancePreference.dark,GlassPreference.liquid) && config.readPreferences().getGlass()==GlassPreference.liquid);
+   expect(config.write(AppearancePreference.dark) && config.readPreferences().getGlass()==GlassPreference.frosted && config.readPreferences().getBlur()==1.65f);
+   expect(config.write(AppearancePreference.dark,GlassPreference.liquid) && config.readPreferences().getGlass()==GlassPreference.liquid && config.readPreferences().getBlur()==1.65f);
+   var existing=Files.readString(target);
+   for(float bad:new float[]{Float.NaN,Float.POSITIVE_INFINITY,-0.01f,2.01f})
+    expect(!config.write(AppearancePreference.light,GlassPreference.frosted,bad) && Files.readString(target).equals(existing));
+   expect(config.write(AppearancePreference.dark,GlassPreference.liquid,0f) && config.readPreferences().getBlur()==0f);
+   expect(config.write(AppearancePreference.dark,GlassPreference.liquid,2f) && config.readPreferences().getBlur()==2f);
    Path fresh=dir.resolve("fresh/conf.cfg");
    AppearanceConfig first=new AppearanceConfig(fresh,null);
    expect(first.readPreferences()==null && absent(fresh));
-   expect(first.write(AppearancePreference.system,GlassPreference.frosted));
+   expect(first.write(AppearancePreference.system,GlassPreference.frosted,1.35f));
    expect(new AppearanceConfig(fresh,null).readPreferences().getTheme()==AppearancePreference.system
-    && new AppearanceConfig(fresh,null).readPreferences().getGlass()==GlassPreference.frosted);
+    && new AppearanceConfig(fresh,null).readPreferences().getGlass()==GlassPreference.frosted
+    && new AppearanceConfig(fresh,null).readPreferences().getBlur()==1.35f);
    Path otherLegacy=Files.writeString(dir.resolve("other-legacy.cfg"),"{\"theme\":\"light\",\"glass\":\"frosted\"}\n");
    expect(new AppearanceConfig(fresh,otherLegacy).readPreferences().getTheme()==AppearancePreference.system);
    Path migrated=dir.resolve("material-migration/conf.cfg");
    expect(new AppearanceConfig(migrated,otherLegacy).readPreferences().getGlass()==GlassPreference.frosted
     && Files.readString(migrated).equals(Files.readString(otherLegacy)));
+   expect(new AppearanceConfig(migrated,null).readPreferences().getBlur()==1f);
+   for(String bad:new String[]{"null","true","{}","[]","\"1.5\"","-1","2.01","1e9999","-1e9999","\"NaN\"","\"Infinity\""}) {
+    Files.writeString(fresh,"{\"theme\":\"light\",\"glass\":\"frosted\",\"blur\":"+bad+"}");
+    var prefs=first.readPreferences();
+    expect(prefs.getTheme()==AppearancePreference.light && prefs.getGlass()==GlassPreference.frosted && prefs.getBlur()==1f);
+   }
+   expect(BlurPreference.INSTANCE.fromFraction(-1f)==0f && BlurPreference.INSTANCE.fromFraction(2f)==2f);
+   expect(BlurPreference.INSTANCE.fromFraction(.5f)==1f && BlurPreference.INSTANCE.fromFraction(Float.NaN)==1f);
    Files.writeString(fresh,"{\"theme\":\"light\",\"glass\":\"future\"}");
    expect(first.readPreferences().getTheme()==AppearancePreference.light && first.readPreferences().getGlass()==GlassPreference.liquid);
    Files.writeString(fresh,"{\"theme\":\"dark\",\"glass\":true}");
