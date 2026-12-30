@@ -173,4 +173,11 @@ val checkLockScreen=tasks.register<JavaExec>("checkLockScreen") {
  mainClass.set(layout.projectDirectory.file("tests/LockScreenProbe.java").asFile.absolutePath)
  workingDir=layout.buildDirectory.get().asFile
 }
-tasks.named("check") { dependsOn(checkLockScreen,checkWorldRender,checkModuleToggle,checkAppearanceMigration,checkSystemAppearance,checkGlassTheme,checkGlassBlur,checkSettingsSlider,checkVanillaWidgets,checkWidgetLabels,checkModuleIcons) }
+val checkNumericTransition=tasks.register<JavaExec>("checkNumericTransition") {
+ group="verification"
+ dependsOn("clientClasses")
+ classpath=sourceSets["client"].runtimeClasspath
+ mainClass.set(layout.projectDirectory.file("tests/NumericTransitionProbe.java").asFile.absolutePath)
+ workingDir=layout.buildDirectory.get().asFile
+}
+tasks.named("check") { dependsOn(checkNumericTransition,checkLockScreen,checkWorldRender,checkModuleToggle,checkAppearanceMigration,checkSystemAppearance,checkGlassTheme,checkGlassBlur,checkSettingsSlider,checkVanillaWidgets,checkWidgetLabels,checkModuleIcons) }

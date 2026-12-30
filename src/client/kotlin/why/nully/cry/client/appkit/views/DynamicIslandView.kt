@@ -10,9 +10,12 @@ import why.nully.cry.client.appkit.activity.media.NowPlaying
 import why.nully.cry.client.appkit.layout.PanelRect
 import why.nully.cry.client.core.config.AppearanceStore
 import why.nully.cry.client.graphics.animation.MotionClock
+import why.nully.cry.client.graphics.animation.NumericTransition
 import why.nully.cry.client.graphics.animation.MotionSpring
 import why.nully.cry.client.graphics.animation.MotionSpringStyle
 import why.nully.cry.client.graphics.rendering.Render2D
+import why.nully.cry.client.graphics.rendering.text.MsdfAtlas
+import why.nully.cry.client.graphics.rendering.text.MsdfFace
 import why.nully.cry.client.graphics.rendering.text.MsdfText
 import why.nully.cry.client.graphics.rendering.text.MsdfWeight
 import kotlin.math.min
@@ -27,6 +30,9 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
 }) {
  private var appearance=AppearanceStore.current
  private val clock=MotionClock()
+ private val timerDigits=NumericTransition()
+ private val stopwatchDigits=NumericTransition()
+ private val numericMetrics=mutableMapOf<MsdfFace,NumericMetrics>()
  private val width=MotionSpring.preset(74f,MotionSpringStyle.snappy,0.36f,0.02f,0.05f)
  private val height=MotionSpring.preset(17f,MotionSpringStyle.snappy,0.36f,0.02f,0.05f)
  private val presence=MotionSpring.preset(1f,MotionSpringStyle.smooth,0.27f,0.001f,0.01f)
@@ -44,7 +50,7 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
   private set
 
  fun reset() {
-  clock.reset()
+  clock.reset();timerDigits.reset();stopwatchDigits.reset()
   width.snap(74f);height.snap(17f);bubble.snap(0f);presence.snap(1f);content.reset();expandedSecondary.reset();bubbleContent.reset()
   lyricTrack=null;lyricIndex=-1;lyricScroll.snap(0f);control=null
   first=true;bounds=null;secondary=null
@@ -114,6 +120,9 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
   if (!visible && presence.settled) { reset();return }
   content.update(main,dt)
   val next=activities.getOrNull(1)
+  val visibleActivities=activities.take(2)
+  timerDigits.update(visibleActivities.firstOrNull { it.kind==IslandKind.timer }?.value,true,now)
+  stopwatchDigits.update(visibleActivities.firstOrNull { it.kind==IslandKind.stopwatch }?.value,false,now)
   expandedSecondary.update(next,dt)
   if (next!=null) bubbleContent.update(next,dt) else bubbleContent.advance(dt)
   updateLyrics(music,now,dt)
@@ -190,10 +199,10 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
   val color=accent(item)
   icon(c,r.x+13f*s,cy,12f*s,item,alpha)
   val valueSize=if (item.kind==IslandKind.module) 9.5f else 11.5f
-  val valueWidth=measure(item.value,valueSize)*s
+  val valueWidth=valueWidth(item,valueSize,s)
   val vx=r.right-9f*s-valueWidth
   if (vx>r.x+25f*s) {
-   label(c,item.value,vx,cy,valueSize,s,opacity(if (item.kind==IslandKind.module) color else tone(0xfff8f8fa.toInt(),0xff1d1d1f.toInt()),alpha),valueWidth+1f)
+   valueLabel(c,item,vx,cy,valueSize,s,opacity(if (item.kind==IslandKind.module) color else tone(0xfff8f8fa.toInt(),0xff1d1d1f.toInt()),alpha),valueWidth+1f)
    label(c,item.title,r.x+25f*s,cy,9.5f,s,opacity(tone(0xffb7b7bd.toInt(),0xff53535a.toInt()),alpha),(vx-r.x-29f*s).coerceAtLeast(0f))
   }
  }
@@ -206,11 +215,12 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
   icon(c,x+6f*s,y,13f*s,item,alpha)
   label(c,item.title,x+18f*s,y,11f,s,opacity(tone(0xfff7f7f9.toInt(),0xff17171a.toInt()),alpha),r.w-54f*s,MsdfWeight.semibold)
   val module=item.kind==IslandKind.module
-  val valueWidth=measure(item.value,if (module) 17f else 24f,MsdfWeight.medium)*s
+  val valueSize=if (module) 17f else 24f
+  val valueWidth=valueWidth(item,valueSize,s,MsdfWeight.medium)
   val detailWidth=r.w-36f*s-valueWidth
   label(c,item.detail,x,r.y+37f*s,10f,s,opacity(tone(0xffa4a4ab.toInt(),0xff5d5d65.toInt()),alpha),detailWidth)
   val vx=r.right-13f*s-valueWidth
-  label(c,item.value,max(x,vx),r.y+38f*s,if (module) 17f else 24f,s,opacity(color,alpha),r.right-12f*s-max(x,vx),MsdfWeight.medium)
+  valueLabel(c,item,max(x,vx),r.y+38f*s,valueSize,s,opacity(color,alpha),r.right-12f*s-max(x,vx),MsdfWeight.medium)
   if (item.progress!=null && r.h>=59f*s) {
    val barW=(r.w-26f*s).coerceAtLeast(0f)
    val by=r.y+55f*s
@@ -225,9 +235,9 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
   val cy=r.y+rowY*s
   c.roundedRect(x,r.y+(rowY-9f)*s,r.w-26f*s,0.5f*s,0.25f*s,opacity(tone(0x30ffffff,0x24000000),alpha))
   icon(c,x+5f*s,cy,10f*s,next,alpha)
-  val valueW=measure(next.value,9f)*s
+  val valueW=valueWidth(next,9f,s)
   label(c,next.title,x+14f*s,cy,9f,s,opacity(tone(0xffc7c7cc.toInt(),0xff45454d.toInt()),alpha),r.w-43f*s-valueW)
-  label(c,next.value,r.right-13f*s-valueW,cy,9f,s,opacity(accent(next),alpha),valueW+1f)
+  valueLabel(c,next,r.right-13f*s-valueW,cy,9f,s,opacity(accent(next),alpha),valueW+1f)
  }
 
  private fun accent(item:IslandActivity)=when (item.kind) {
@@ -429,6 +439,63 @@ internal class DynamicIslandView(private val mediaCommand:(String,MediaAction,Lo
   val minutes=(total/60L)%60L
   val seconds=(total%60L).toString().padStart(2,'0')
   return if (hours>0L) "$hours:${minutes.toString().padStart(2,'0')}:$seconds" else "$minutes:$seconds"
+ }
+
+ private fun digits(item:IslandActivity)=when(item.kind) {
+  IslandKind.timer -> timerDigits
+  IslandKind.stopwatch -> stopwatchDigits
+  else -> null
+ }
+
+ private class NumericMetrics(val atlas:MsdfAtlas) {
+  private val advances=FloatArray(10) { atlas.layout(it.toString(),1f) }
+  val slot=advances.max()
+  val colon=atlas.layout(":",1f)
+  fun advance(char:Char)=if (char==':') colon else advances[char-'0']
+  fun width(value:String):Float {
+   val separators=value.count { it==':' }
+   return slot*(value.length-separators)+colon*separators
+  }
+ }
+
+ private fun metrics(face:MsdfFace):NumericMetrics {
+  val atlas=MsdfText.atlas(face)
+  return numericMetrics[face]?.takeIf { it.atlas===atlas } ?: NumericMetrics(atlas).also { numericMetrics[face]=it }
+ }
+
+ private fun valueWidth(item:IslandActivity,size:Float,s:Float,weight:MsdfWeight=MsdfWeight.regular):Float {
+  if (digits(item)==null || NumericTransition.seconds(item.value)==null) return measure(item.value,size,weight)*s
+  return metrics(MsdfText.opticalFace(size,weight)).width(item.value)*size*s
+ }
+
+ private fun valueLabel(c:Render2D,item:IslandActivity,x:Float,cy:Float,size:Float,s:Float,color:Int,maxWidth:Float,weight:MsdfWeight=MsdfWeight.regular) {
+  val state=digits(item)
+  if (state==null || NumericTransition.seconds(item.value)==null) {
+   label(c,item.value,x,cy,size,s,color,maxWidth,weight);return
+  }
+  val face=MsdfText.opticalFace(size,weight);val em=size*s
+  val metrics=metrics(face)
+  if (metrics.width(item.value)*em>maxWidth) { label(c,item.value,x,cy,size,s,color,maxWidth,weight);return }
+  val frame=state.frame(item.value)
+  val line=metrics.atlas.lineHeight*em
+  val y=cy-line*0.5f
+  val previous=frame.previous
+  val travel=em*0.48f*frame.direction
+  var left=x
+  c.clip(x-0.5f*s,y,maxWidth+1f*s,line) {
+   for (i in frame.value.indices) {
+    val char=frame.value[i]
+    val advance=(if (char==':') metrics.colon else metrics.slot)*em
+    val px=left+(advance-metrics.advance(char)*em)*0.5f
+    if (previous!=null && previous[i]!=char) {
+     val old=previous[i]
+     val oldX=left+(advance-metrics.advance(old)*em)*0.5f
+     text(old.toString(),oldX,y-travel*frame.progress,em,opacity(color,1f-frame.progress),face,0.006f)
+     text(char.toString(),px,y+travel*(1f-frame.progress),em,opacity(color,frame.progress),face,0.006f)
+    } else text(char.toString(),px,y,em,color,face,0.006f)
+    left+=advance
+   }
+  }
  }
 
  private fun tone(dark:Int,light:Int)=appearance.color(dark,light)
