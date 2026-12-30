@@ -105,7 +105,8 @@ class VanillaWidgetsProbe {
   var glass=VanillaWidgets.glassPanel(new Matrix3x2f().translate(10,20).scale(2),new ScreenRectangle(16,26,25,14),0,0,40,20,Kind.button,true,true,false,127,GlassPreference.liquid);
   expect(glass!=null && near(glass.getDraw().getX(),10.6f) && near(glass.getDraw().getY(),20.6f) && near(glass.getDraw().getWidth(),78.8f),"refraction panel follows native widget transform");
   expect(glass.getClip().getLeft()==16 && glass.getClip().getBottom()==40,"glass bounds preserve native clipping");
-  expect(glass.getDraw().getMaterial().getRefraction()>0&&glass.getDraw().getMaterial().getFresnel()>0&&near(glass.getDraw().getMaterial().getOpacity(),127f/255),"liquid uses real optical material and widget alpha");
+  expect(near(glass.getDraw().getMaterial().getRefraction(),18)&&glass.getDraw().getMaterial().getFresnel()>=.8f&&near(glass.getDraw().getMaterial().getOpacity(),127f/255),"liquid uses stronger optics and widget alpha");
+  expect(glass.getDraw().getMaterial().getClarity()>=.8f && (glass.getDraw().getMaterial().getTint()>>>24)<=0x84,"liquid buttons reveal the sharp backdrop with lighter tint");
   var frosted=VanillaWidgets.glassPanel(new Matrix3x2f(),new ScreenRectangle(0,0,40,20),0,0,40,20,Kind.slider,false,true,true,255,GlassPreference.frosted);
   expect(frosted!=null && frosted.getDraw().getMaterial().getRefraction()==0 && frosted.getDraw().getMaterial().getFresnel()==0,"frosted material has no optical shifts");
   expect(VanillaWidgets.glassPanel(new Matrix3x2f().rotate(.5f),new ScreenRectangle(0,0,40,20),0,0,40,20,Kind.button,true,true,false,255,GlassPreference.liquid)==null,"rotated control keeps native fallback");
