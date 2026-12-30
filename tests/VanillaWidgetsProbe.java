@@ -67,17 +67,17 @@ class VanillaWidgetsProbe {
    expect(!normal.equals(hover)&&!normal.equals(disabled)&&!disabled.equals(hover),"distinct native states");
    expect(disabled.equals(VanillaWidgets.palette(light,false,true)),"disabled does not highlight");
    for(var palette:List.of(normal,hover)){
-    expect(1.05/(luminance(palette.top())+.05)>=4.5 && 1.05/(luminance(palette.bottom())+.05)>=4.5,"preserves white text contrast");
+    expect(1.05/(luminance(palette.getTop())+.05)>=4.5 && 1.05/(luminance(palette.getBottom())+.05)>=4.5,"preserves white text contrast");
    }
   }
   expect(!VanillaWidgets.palette(false,true,false).equals(VanillaWidgets.palette(true,true,false)),"appearance changes material");
   int x=13,y=27,w=200,h=20;
   for(double value:List.of(-.5,0.0,.13,.5,.75,1.0,1.5)){
    var s=VanillaWidgets.sliderLayout(x,y,w,h,value);
-   expect(near(s.start(),x+4)&&near(s.end(),x+w-4),"track maps vanilla input range");
-   expect(near(s.thumb(),s.start()+(int)(Math.clamp(value,0.0,1.0)*(w-8))),"matches native handle center");
-   expect(s.thumb()-s.radius()>=x&&s.thumb()+s.radius()<=x+w&&s.trackY()+s.radius()<=y+h,"thumb stays in original hitbox");
-   expect(s.labelBottom()<=s.trackY()-s.radius(),"label lane above track");
+   expect(near(s.getStart(),x+4)&&near(s.getEnd(),x+w-4),"track maps vanilla input range");
+   expect(near(s.getThumb(),s.getStart()+(int)(Math.clamp(value,0.0,1.0)*(w-8))),"matches native handle center");
+   expect(s.getThumb()-s.getRadius()>=x&&s.getThumb()+s.getRadius()<=x+w&&s.getTrackY()+s.getRadius()<=y+h,"thumb stays in original hitbox");
+   expect(s.getLabelBottom()<=s.getTrackY()-s.getRadius(),"label lane above track");
   }
   var original=new Matrix3x2f().translate(10,20);
   var clip=new ScreenRectangle(16,26,25,15);

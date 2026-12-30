@@ -19,7 +19,7 @@ abstract class AbstractSliderButtonMixin {
   var widget=(AbstractSliderButton)(Object)this;
   var layout=VanillaWidgets.sliderLayout(widget.getX(),widget.getY(),widget.getWidth(),widget.getHeight(),value);
   if (layout==null || !VanillaWidgets.slider(graphics,widget.getX(),widget.getY(),widget.getWidth(),widget.getHeight(),value,widget.isActive(),widget.isHighlighted(),widget.getAlpha())) return;
-  graphics.textRendererForWidget(widget,GuiGraphicsExtractor.HoveredTextEffects.NONE).acceptScrollingWithDefaultCenter(widget.getMessage(),widget.getX()+2,widget.getRight()-2,widget.getY(),layout.labelBottom());
+  graphics.textRendererForWidget(widget,GuiGraphicsExtractor.HoveredTextEffects.NONE).acceptScrollingWithDefaultCenter(widget.getMessage(),widget.getX()+2,widget.getRight()-2,widget.getY(),layout.getLabelBottom());
   handleCursor(graphics);
   ci.cancel();
  }
