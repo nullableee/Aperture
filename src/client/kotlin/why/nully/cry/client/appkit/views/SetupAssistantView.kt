@@ -14,32 +14,40 @@ import kotlin.math.min
 
 internal enum class SetupTarget(val preference:AppearancePreference?=null,val glass:GlassPreference?=null) {
  system(AppearancePreference.system),dark(AppearancePreference.dark),light(AppearancePreference.light),
- frosted(glass=GlassPreference.frosted),liquid(glass=GlassPreference.liquid),continueButton;
+ frosted(glass=GlassPreference.frosted),liquid(glass=GlassPreference.liquid),backButton,continueButton;
 
  fun selected(theme:AppearancePreference,material:GlassPreference)=preference==theme || glass==material
 }
 
-internal data class SetupLabels(val title:String,val subtitle:String,val system:String,val light:String,val dark:String,val continueText:String,
- val error:String,val preview:String,val material:String,val frosted:String,val liquid:String)
+internal enum class SetupStage(val choices:List<SetupTarget>,val actions:List<SetupTarget>) {
+ appearance(listOf(SetupTarget.system,SetupTarget.dark,SetupTarget.light),listOf(SetupTarget.continueButton)),
+ material(listOf(SetupTarget.frosted,SetupTarget.liquid),listOf(SetupTarget.backButton,SetupTarget.continueButton));
 
-internal data class SetupLayout(val x:Float,val y:Float,val scale:Float) {
+ val targets=choices+actions
+}
+
+internal data class SetupLabels(val title:String,val subtitle:String,val system:String,val light:String,val dark:String,val continueText:String,
+ val error:String,val preview:String,val material:String,val materialSubtitle:String,val frosted:String,val liquid:String,val back:String,val done:String,val step:String)
+
+internal data class SetupLayout(val x:Float,val y:Float,val scale:Float,val stage:SetupStage) {
  fun rect(x:Float,y:Float,w:Float,h:Float)=PanelRect(this.x+x*scale,this.y+y*scale,w*scale,h*scale)
  fun target(value:SetupTarget):PanelRect=when (value) {
   SetupTarget.system -> rect(25f,99f,137f,112f)
   SetupTarget.dark -> rect(178f,99f,137f,112f)
   SetupTarget.light -> rect(331f,99f,137f,112f)
-  SetupTarget.frosted -> rect(25f,238f,213f,110f)
-  SetupTarget.liquid -> rect(255f,238f,213f,110f)
-  SetupTarget.continueButton -> rect(190.5f,367f,112f,25f)
+  SetupTarget.frosted -> rect(25f,99f,213f,110f)
+  SetupTarget.liquid -> rect(255f,99f,213f,110f)
+  SetupTarget.backButton -> rect(124.5f,237f,112f,25f)
+  SetupTarget.continueButton -> rect(if (stage==SetupStage.appearance) 190.5f else 256.5f,237f,112f,25f)
  }
- fun hit(x:Float,y:Float)=SetupTarget.entries.firstOrNull { target(it).contains(x,y) }
+ fun hit(x:Float,y:Float)=stage.targets.firstOrNull { target(it).contains(x,y) }
  companion object {
   const val width=493f
-  const val height=409f
-  fun fit(w:Float,h:Float,offset:Float=0f):SetupLayout {
+  const val height=288f
+  fun fit(w:Float,h:Float,stage:SetupStage,offset:Float=0f):SetupLayout {
    val s=min(1f,min((w-12f).coerceAtLeast(1f)/width,(h-12f).coerceAtLeast(1f)/height))
    val margin=((h-height*s)*0.5f).coerceAtLeast(0f)
-   return SetupLayout((w-width*s)*0.5f,margin+(offset*s).coerceIn(-margin,margin),s)
+   return SetupLayout((w-width*s)*0.5f,margin+(offset*s).coerceIn(-margin,margin),s,stage)
   }
  }
 }
@@ -48,12 +56,19 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
  private val clock=MotionClock()
  private val entrance=MotionSpring.preset(0f,MotionSpringStyle.smooth,0.28f)
  private val appearance=MotionSpring.preset(if (initial.resolve(system)==Appearance.dark) 1f else 0f,MotionSpringStyle.smooth,0.35f)
- private val choices=SetupTarget.entries.filter { it!=SetupTarget.continueButton }.associateWith {
+ private val choices=(SetupStage.appearance.choices+SetupStage.material.choices).associateWith {
   MotionSpring.preset(if (it.selected(initial,material)) 1f else 0f,MotionSpringStyle.snappy,0.22f)
  }
+ private var stage=SetupStage.appearance
  private var layout:SetupLayout?=null
  private var systemDark=system==Appearance.dark
  private var hovered:SetupTarget?=null
+
+ fun switchStage(value:SetupStage) {
+  if (stage==value) return
+  stage=value;layout=null;hovered=null
+  entrance.snap(0.65f)
+ }
 
  fun frame(width:Int,height:Int,x:Float,y:Float,value:AppearancePreference,material:GlassPreference,system:Appearance) {
   val dt=clock.tick().coerceAtMost(0.1f)
@@ -61,7 +76,7 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
   entrance.step(1f,dt)
   appearance.step(if (value.resolve(system)==Appearance.dark) 1f else 0f,dt)
   for ((target,spring) in choices) spring.step(if (target.selected(value,material)) 1f else 0f,dt)
-  layout=SetupLayout.fit(width.toFloat(),height.toFloat(),(1f-entrance.progress)*7f)
+  layout=SetupLayout.fit(width.toFloat(),height.toFloat(),stage,(1f-entrance.progress)*7f)
   hovered=layout?.hit(x,y)
  }
 
@@ -72,7 +87,7 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
   val backdropTop=blend(0xffe6edf7.toInt(),0xff171c29.toInt(),dark)
   val backdropBottom=blend(0xffcbd9ed.toInt(),0xff0a0c12.toInt(),dark)
   canvas.gradientRect(0f,0f,canvas.width,canvas.height,backdropTop,backdropTop,backdropBottom,backdropBottom)
-  val l=layout ?: SetupLayout.fit(canvas.width,canvas.height)
+  val l=layout ?: SetupLayout.fit(canvas.width,canvas.height,stage)
   val f=Surface(canvas,l,entrance.progress)
   val panel=blend(0xfff8f9fc.toInt(),0xff24262c.toInt(),dark)
   val edge=blend(0xffe2e5eb.toInt(),0xff3d4048.toInt(),dark)
@@ -83,24 +98,44 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
   f.stroke(0f,0f,SetupLayout.width,SetupLayout.height,16f,0.65f,edge)
   f.gradient(229.5f,19f,34f,34f,10f,0xffa5d0ff.toInt(),0xff326dda.toInt(),0xff3054b5.toInt(),0xff7da7eb.toInt())
   f.stroke(229.5f,19f,34f,34f,10f,0.55f,0x88ffffff.toInt())
-  f.arc(246.5f,36f,9f,1.1f,-0.75f,4.35f,0xfff5f8ff.toInt())
-  f.arc(246.5f,36f,5.5f,1.1f,0.6f,4.35f,0xfff5f8ff.toInt())
-  f.circle(246.5f,36f,1.6f,0xffffffff.toInt())
-  f.text(labels.title,246.5f,68f,16f,300f,title,MsdfWeight.semibold)
-  f.text(labels.subtitle,246.5f,85f,9.3f,294f,subtle)
-  option(f,SetupTarget.system,25f,systemDark,labels.system,labels.preview,choices.getValue(SetupTarget.system).progress,title,subtle,focus)
-  option(f,SetupTarget.dark,178f,true,labels.dark,labels.preview,choices.getValue(SetupTarget.dark).progress,title,subtle,focus)
-  option(f,SetupTarget.light,331f,false,labels.light,labels.preview,choices.getValue(SetupTarget.light).progress,title,subtle,focus)
-  f.text(labels.material,246.5f,224f,10.5f,300f,title,MsdfWeight.medium)
-  glassOption(f,SetupTarget.frosted,25f,labels.frosted,choices.getValue(SetupTarget.frosted).progress,title,subtle,focus)
-  glassOption(f,SetupTarget.liquid,255f,labels.liquid,choices.getValue(SetupTarget.liquid).progress,title,subtle,focus)
-  if (error) f.text(labels.error,246.5f,355f,8.5f,300f,blend(0xffb32624.toInt(),0xffffada9.toInt(),dark))
+  if (stage==SetupStage.appearance) {
+   f.arc(246.5f,36f,9f,1.1f,-0.75f,4.35f,0xfff5f8ff.toInt())
+   f.arc(246.5f,36f,5.5f,1.1f,0.6f,4.35f,0xfff5f8ff.toInt())
+   f.circle(246.5f,36f,1.6f,0xffffffff.toInt())
+  } else {
+   f.fill(237.5f,29f,14f,14f,5f,0x55ffffff)
+   f.stroke(237.5f,29f,14f,14f,5f,0.85f,0xffe6f4ff.toInt())
+   f.fill(242.5f,34f,14f,14f,5f,0x66ffffff)
+   f.stroke(242.5f,34f,14f,14f,5f,0.85f,0xffe6f4ff.toInt())
+  }
+  val first=stage==SetupStage.appearance
+  f.text(if (first) labels.title else labels.material,246.5f,68f,16f,300f,title,MsdfWeight.semibold)
+  f.text(if (first) labels.subtitle else labels.materialSubtitle,246.5f,85f,9.3f,294f,subtle)
+  if (first) {
+   option(f,SetupTarget.system,25f,systemDark,labels.system,labels.preview,choices.getValue(SetupTarget.system).progress,title,subtle,focus)
+   option(f,SetupTarget.dark,178f,true,labels.dark,labels.preview,choices.getValue(SetupTarget.dark).progress,title,subtle,focus)
+   option(f,SetupTarget.light,331f,false,labels.light,labels.preview,choices.getValue(SetupTarget.light).progress,title,subtle,focus)
+  } else {
+   glassOption(f,SetupTarget.frosted,25f,labels.frosted,choices.getValue(SetupTarget.frosted).progress,title,subtle,focus)
+   glassOption(f,SetupTarget.liquid,255f,labels.liquid,choices.getValue(SetupTarget.liquid).progress,title,subtle,focus)
+  }
+  if (error) f.text(labels.error,246.5f,222f,8.5f,300f,blend(0xffb32624.toInt(),0xffffada9.toInt(),dark))
+  if (!first) {
+   val back=SetupTarget.backButton
+   if (focus==back) f.stroke(122f,234.5f,117f,30f,10f,1.15f,0xff77baff.toInt())
+   val fill=if (hovered==back) blend(0xffe0e5ef.toInt(),0xff444852.toInt(),dark) else blend(0xffedf0f6.toInt(),0xff34373e.toInt(),dark)
+   f.fill(124.5f,237f,112f,25f,8f,fill)
+   f.stroke(124.5f,237f,112f,25f,8f,0.65f,edge)
+   f.text(labels.back,180.5f,249.5f,10.5f,100f,title,MsdfWeight.medium)
+  }
   val button=SetupTarget.continueButton
-  if (focus==button) f.stroke(188f,364.5f,117f,30f,10f,1.15f,0xff77baff.toInt())
+  val x=if (first) 190.5f else 256.5f
+  if (focus==button) f.stroke(x-2.5f,234.5f,117f,30f,10f,1.15f,0xff77baff.toInt())
   val a=if (hovered==button) 0xff438fff.toInt() else 0xff0879ef.toInt()
   val b=if (hovered==button) 0xff256ee9.toInt() else 0xff0868db.toInt()
-  f.gradient(190.5f,367f,112f,25f,8f,a,a,b,b)
-  f.text(labels.continueText,246.5f,379.5f,10.5f,100f,0xffffffff.toInt(),MsdfWeight.medium)
+  f.gradient(x,237f,112f,25f,8f,a,a,b,b)
+  f.text(if (first) labels.continueText else labels.done,x+56f,249.5f,10.5f,100f,0xffffffff.toInt(),MsdfWeight.medium)
+  f.text(labels.step,246.5f,274f,8.5f,150f,subtle)
  }
 
  private fun option(f:Surface,target:SetupTarget,x:Float,dark:Boolean,label:String,placeholder:String,progress:Float,title:Int,subtle:Int,focus:SetupTarget?) {
@@ -122,10 +157,10 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
 
  private fun glassOption(f:Surface,target:SetupTarget,x:Float,label:String,progress:Float,title:Int,subtle:Int,focus:SetupTarget?) {
   val active=progress.coerceIn(0f,1f)
-  if (hovered==target) f.fill(x,238f,213f,110f,9f,0x119091a0)
-  f.stroke(x+0.5f,238.5f,212f,89f,8f,1.1f,blend(0x446e778b,0xff1683ff.toInt(),active))
-  if (focus==target) f.stroke(x-2f,236f,217f,94f,10f,1f,0xff74b7ff.toInt())
-  val px=x+4f;val py=242f
+  if (hovered==target) f.fill(x,99f,213f,110f,9f,0x119091a0)
+  f.stroke(x+0.5f,99.5f,212f,89f,8f,1.1f,blend(0x446e778b,0xff1683ff.toInt(),active))
+  if (focus==target) f.stroke(x-2f,97f,217f,94f,10f,1f,0xff74b7ff.toInt())
+  val px=x+4f;val py=103f
   f.gradient(px,py,205f,82f,5f,0xff2e4365.toInt(),0xff6c668b.toInt(),0xff23354c.toInt(),0xff41687d.toInt())
   f.circle(px+40f,py+26f,17f,0xff8babce.toInt())
   f.fill(px+68f,py+12f,17f,56f,7f,0xff769eae.toInt())
@@ -148,12 +183,12 @@ internal class SetupAssistantView(initial:AppearancePreference,material:GlassPre
   f.arc(px+62f,py+39f,5f,1.1f,0f,6.283f,0xeef7fbff.toInt())
   f.line(px+65.5f,py+42.5f,px+69f,py+46f,1.1f,0xeef7fbff.toInt())
   f.fill(px+80f,py+37f,62f,4f,2f,0xbbe7ecf6.toInt())
-  f.text(label,x+106.5f,337f,10.7f,195f,if (active>0.5f) title else subtle,MsdfWeight.medium)
+  f.text(label,x+106.5f,198f,10.7f,195f,if (active>0.5f) title else subtle,MsdfWeight.medium)
   if (active>0.001f) {
    val cx=x+198f
-   f.circle(cx,315.5f,7f,opacity(0xff1683ff.toInt(),active))
-   f.line(cx-2.8f,315.5f,cx-0.8f,317.5f,1.1f,opacity(0xffffffff.toInt(),active))
-   f.line(cx-0.8f,317.5f,cx+3f,313.8f,1.1f,opacity(0xffffffff.toInt(),active))
+   f.circle(cx,176.5f,7f,opacity(0xff1683ff.toInt(),active))
+   f.line(cx-2.8f,176.5f,cx-0.8f,178.5f,1.1f,opacity(0xffffffff.toInt(),active))
+   f.line(cx-0.8f,178.5f,cx+3f,174.8f,1.1f,opacity(0xffffffff.toInt(),active))
   }
  }
 

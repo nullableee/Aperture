@@ -14,7 +14,7 @@ Requires JDK 25.
 
 On the first visit to the Minecraft title screen, Aperture displays a Setup Assistant with **System**, **Dark** and **Light** appearances. System is selected by default for a fresh installation and follows the desktop appearance. The choice applies to all Aperture UI, including Spotlight, module settings and Dynamic Island; native Minecraft and OS settings are unchanged. To change it later, open the Dynamic Island module's settings in Spotlight and choose **Appearance (all Aperture UI)**. The value indicates the selected preference, not the current effective color.
 
-The assistant also offers **Frosted Glass** (matte blur) and **Liquid Glass** (refraction and Fresnel highlights) with separate preview cards. The choice applies to Spotlight and its glass panels, inspectors and menus; change it later under **Glass material** in the Dynamic Island module settings. Liquid Glass is selected by default, including for existing configs without a glass preference.
+After selecting an appearance, Continue opens a separate second step for **Frosted Glass** (matte blur) or **Liquid Glass** (refraction and Fresnel highlights), each with its own preview. Back preserves both selections; Done saves them together. The choice applies to Spotlight and its glass panels, inspectors and menus; change it later under **Glass material** in the Dynamic Island module settings. Liquid Glass is selected by default, including for existing configs without a glass preference.
 
 The assistant saves both preferences in `config/aperture/conf.cfg` inside the current game directory (`run/config/aperture/conf.cfg` for the development client):
 

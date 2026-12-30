@@ -4,6 +4,7 @@ import why.nully.cry.client.core.functions.Function;
 import why.nully.cry.client.core.settings.*;
 import why.nully.cry.client.appkit.windows.SetupSelection;
 import why.nully.cry.client.appkit.views.SetupTarget;
+import why.nully.cry.client.appkit.views.SetupStage;
 import why.nully.cry.client.appkit.views.SetupLayout;
 import why.nully.cry.client.appkit.windows.ChoiceMenuSelection;
 import kotlin.Unit;
@@ -80,31 +81,49 @@ class SystemAppearanceProbe {
   AtomicReference<GlassPreference> savedGlass=new AtomicReference<>();
   AtomicInteger attempts=new AtomicInteger();
   SetupSelection selection=new SetupSelection(AppearancePreference.system,GlassPreference.liquid,(p,g)->{attempts.incrementAndGet();saved.set(p);savedGlass.set(g);return true;});
-  expect(selection.getSelected()==AppearancePreference.system && selection.getSelectedGlass()==GlassPreference.liquid && selection.getFocus()==SetupTarget.system);
-  selection.activate(selection.horizontal(1));expect(selection.getSelected()==AppearancePreference.dark);
-  selection.activate(selection.horizontal(1));expect(selection.getSelected()==AppearancePreference.light);
-  selection.activate(selection.horizontal(1));expect(selection.getSelected()==AppearancePreference.system);
-  selection.down();expect(selection.getFocus()==SetupTarget.liquid);
-  selection.activate(selection.horizontal(-1));expect(selection.getSelectedGlass()==GlassPreference.frosted && selection.getSelected()==AppearancePreference.system);
-  selection.up();expect(selection.getFocus()==SetupTarget.system);
-  selection.down();expect(selection.getFocus()==SetupTarget.frosted);
-  selection.down();expect(selection.getFocus()==SetupTarget.continueButton && attempts.get()==0);
-  expect(selection.horizontal(1)==SetupTarget.continueButton);
+  expect(selection.getStage()==SetupStage.appearance && selection.getSelected()==AppearancePreference.system && selection.getSelectedGlass()==GlassPreference.liquid && selection.getFocus()==SetupTarget.system);
+  expect(!selection.activate(SetupTarget.frosted) && !selection.activate(SetupTarget.backButton) && selection.getFocus()==SetupTarget.system && selection.getSelectedGlass()==GlassPreference.liquid);
+  selection.horizontal(1);expect(selection.getSelected()==AppearancePreference.dark);
+  selection.horizontal(1);expect(selection.getSelected()==AppearancePreference.light);
+  selection.horizontal(1);expect(selection.getSelected()==AppearancePreference.system);
+  selection.down();expect(selection.getFocus()==SetupTarget.continueButton);
+  selection.horizontal(1);expect(selection.getFocus()==SetupTarget.continueButton && attempts.get()==0);
   selection.cycle(1);expect(selection.getFocus()==SetupTarget.system);
   selection.cycle(-1);expect(selection.getFocus()==SetupTarget.continueButton);
-  expect(selection.activate(selection.getFocus()) && saved.get()==AppearancePreference.system && savedGlass.get()==GlassPreference.frosted && attempts.get()==1);
+  expect(!selection.activate(selection.getFocus()) && selection.getStage()==SetupStage.material && selection.getFocus()==SetupTarget.liquid && attempts.get()==0);
+  expect(!selection.activate(SetupTarget.dark) && selection.getSelected()==AppearancePreference.system);
+  selection.horizontal(-1);expect(selection.getSelectedGlass()==GlassPreference.frosted);
+  selection.down();expect(selection.getFocus()==SetupTarget.continueButton);
+  selection.horizontal(-1);expect(selection.getFocus()==SetupTarget.backButton && attempts.get()==0);
+  expect(!selection.activate(selection.getFocus()) && selection.getStage()==SetupStage.appearance && attempts.get()==0 && selection.getSelectedGlass()==GlassPreference.frosted);
+  selection.horizontal(1);expect(selection.getSelected()==AppearancePreference.dark);
+  selection.down();expect(!selection.activate(selection.getFocus()) && selection.getFocus()==SetupTarget.frosted && selection.getStage()==SetupStage.material);
+  selection.cycle(-1);expect(selection.getFocus()==SetupTarget.continueButton);
+  selection.up();expect(selection.getFocus()==SetupTarget.frosted);
+  selection.down();expect(selection.activate(selection.getFocus()) && saved.get()==AppearancePreference.dark && savedGlass.get()==GlassPreference.frosted && attempts.get()==1);
   SetupSelection failed=new SetupSelection(AppearancePreference.dark,GlassPreference.liquid,(p,g)->false);
-  failed.activate(SetupTarget.light);failed.activate(SetupTarget.frosted);
-  expect(!failed.activate(SetupTarget.continueButton) && failed.getError());
+  failed.activate(SetupTarget.light);
+  expect(!failed.activate(SetupTarget.continueButton) && !failed.getError() && failed.getStage()==SetupStage.material);
+  failed.activate(SetupTarget.frosted);
+  expect(!failed.activate(SetupTarget.continueButton) && failed.getError() && failed.getStage()==SetupStage.material);
   expect(failed.getSelected()==AppearancePreference.light && failed.getSelectedGlass()==GlassPreference.frosted);
-  failed.up();expect(failed.getFocus()==SetupTarget.frosted);
+  failed.activate(SetupTarget.backButton);expect(!failed.getError() && failed.getFocus()==SetupTarget.light && failed.getSelectedGlass()==GlassPreference.frosted);
+  failed.activate(SetupTarget.continueButton);
   failed.activate(SetupTarget.liquid);expect(!failed.getError() && failed.getSelectedGlass()==GlassPreference.liquid);
   for(float[] dimensions:new float[][]{{800f,600f},{320f,180f},{853f,420f}}){
-   SetupLayout layout=SetupLayout.Companion.fit(dimensions[0],dimensions[1],7f);
-   for(var target:SetupTarget.values()){
-    var r=layout.target(target);
-    expect(layout.hit(r.getX()+r.getW()/2,r.getY()+r.getH()/2)==target);
-    expect(r.getX()>=0 && r.getY()>=0 && r.getX()+r.getW()<=dimensions[0] && r.getY()+r.getH()<=dimensions[1]);
+   for(var stage:SetupStage.values()){
+    SetupLayout layout=SetupLayout.Companion.fit(dimensions[0],dimensions[1],stage,7f);
+    expect(stage.getTargets().size()==4 && layout.getStage()==stage);
+    for(var target:stage.getTargets()){
+     var r=layout.target(target);
+     expect(layout.hit(r.getX()+r.getW()/2,r.getY()+r.getH()/2)==target);
+     expect(r.getX()>=0 && r.getY()>=0 && r.getX()+r.getW()<=dimensions[0] && r.getY()+r.getH()<=dimensions[1]);
+    }
+    for(var target:SetupTarget.values()){
+     if(stage.getTargets().contains(target))continue;
+     var r=layout.target(target);
+     expect(layout.hit(r.getX()+r.getW()/2,r.getY()+r.getH()/2)!=target);
+    }
    }
   }
 
