@@ -125,4 +125,17 @@ val checkGlassTheme=tasks.register<JavaExec>("checkGlassTheme") {
  mainClass.set(layout.projectDirectory.file("tests/GlassThemeProbe.java").asFile.absolutePath)
  workingDir=layout.buildDirectory.get().asFile
 }
-tasks.named("check") { dependsOn(checkWorldRender,checkModuleToggle,checkAppearanceMigration,checkSystemAppearance,checkGlassTheme) }
+val compileVanillaWidgetsProbe=tasks.register<JavaCompile>("compileVanillaWidgetsProbe") {
+ dependsOn("clientClasses")
+ source(files("tests/VanillaWidgetsProbe.java"))
+ classpath=sourceSets["client"].runtimeClasspath
+ destinationDirectory.set(layout.buildDirectory.dir("probes/vanilla-widgets"))
+}
+val checkVanillaWidgets=tasks.register<JavaExec>("checkVanillaWidgets") {
+ group="verification"
+ dependsOn(compileVanillaWidgetsProbe)
+ classpath=sourceSets["client"].runtimeClasspath+files(compileVanillaWidgetsProbe.flatMap { it.destinationDirectory })
+ mainClass.set("why.nully.cry.client.graphics.rendering.widgets.VanillaWidgetsProbe")
+ workingDir=layout.buildDirectory.get().asFile
+}
+tasks.named("check") { dependsOn(checkWorldRender,checkModuleToggle,checkAppearanceMigration,checkSystemAppearance,checkGlassTheme,checkVanillaWidgets) }

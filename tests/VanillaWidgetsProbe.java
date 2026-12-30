@@ -1,0 +1,106 @@
+package why.nully.cry.client.graphics.rendering.widgets;
+
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.render.TextureSetup;
+import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
+import net.minecraft.resources.Identifier;
+import org.joml.Matrix3x2f;
+import why.nully.cry.client.graphics.rendering.widgets.VanillaWidgets.Kind;
+
+class VanillaWidgetsProbe {
+ static int checks;
+ static void expect(boolean b,String why) { if (!b) throw new AssertionError(why);checks++; }
+ static final class Sink implements VertexConsumer {
+  final List<float[]> points=new ArrayList<>();
+  final List<Integer> colors=new ArrayList<>();
+  public VertexConsumer addVertex(float x,float y,float z){points.add(new float[]{x,y,z});return this;}
+  public VertexConsumer setColor(int c){colors.add(c);return this;}
+  public VertexConsumer setNormal(float x,float y,float z){throw new AssertionError();}
+  public VertexConsumer setLineWidth(float width){throw new AssertionError();}
+  public VertexConsumer setColor(int r,int g,int b,int a){throw new AssertionError();}
+  public VertexConsumer setUv(float u,float v){throw new AssertionError();}
+  public VertexConsumer setUv1(int u,int v){throw new AssertionError();}
+  public VertexConsumer setUv2(int u,int v){throw new AssertionError();}
+  public VertexConsumer setUv3(float u,float v){throw new AssertionError();}
+ }
+ static Kind kind(String s){return VanillaWidgets.kind(Identifier.parse(s));}
+ static boolean near(float a,float b){return Math.abs(a-b)<.0001f;}
+ static double luminance(int color){
+  double[] s=new double[3];
+  for(int i=0;i<3;i++){double v=(color>>>(16-8*i)&255)/255.0;s[i]=v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4);}
+  return .2126*s[0]+.7152*s[1]+.0722*s[2];
+ }
+ static Sink mesh(Matrix3x2f pose,ScreenRectangle clip,int x,int y,int width,int height,Kind kind,boolean light,boolean active,boolean hot,int alpha,double value){
+  var e=VanillaWidgets.element(pose,clip,x,y,width,height,kind,light,active,hot,alpha,
+   kind==Kind.slider?VanillaWidgets.sliderLayout(x,y,width,height,value):null);
+  expect(e!=null && e.pipeline()==GuiPipeline.DEFAULT && e.textureSetup()==TextureSetup.noTexture(),"uses vanilla colored pipeline and no texture");
+  expect(e.scissorArea()==clip,"preserves active scissor");
+  Sink out=new Sink();e.buildVertices(out);
+  expect(!out.points.isEmpty() && out.points.size()%4==0 && out.colors.size()==out.points.size() && out.points.size()<=1152,"bounded quad mesh");
+  expect(out.colors.stream().allMatch(c->(c>>>24)<=alpha),"respects widget opacity");
+  if(alpha>0) expect(out.colors.stream().anyMatch(c->(c>>>24)==0) && out.colors.stream().anyMatch(c->(c>>>24)==alpha),"antialiased boundary and matching core opacity");
+  expect(out.points.stream().allMatch(p->Float.isFinite(p[0])&&Float.isFinite(p[1])&&Float.isFinite(p[2])),"all coordinates finite");
+  return out;
+ }
+ public static void main(String[] args) {
+  expect(kind("minecraft:widget/button")==Kind.button,"standard button");
+  expect(kind("minecraft:widget/button_highlighted")==Kind.highlighted && kind("minecraft:widget/button_disabled")==Kind.disabled,"native button states");
+  expect(kind("minecraft:widget/realms_button")==Kind.button && kind("minecraft:widget/realms_button_highlighted")==Kind.highlighted && kind("minecraft:widget/realms_button_disabled")==Kind.disabled,"realms standard backgrounds");
+  expect(kind("minecraft:widget/checkbox")==Kind.checkbox && kind("minecraft:widget/checkbox_highlighted")==Kind.checkboxHighlighted && kind("minecraft:widget/checkbox_selected")==Kind.checked && kind("minecraft:widget/checkbox_selected_highlighted")==Kind.checkedHighlighted,"all checkbox states");
+  for(String id:List.of("mod:widget/button","minecraft:widget/button_custom","minecraft:widget/lock_button","minecraft:widget/loading","minecraft:widget/slider","minecraft:widget/slider_handle","minecraft:icon/language","minecraft:widget/checkbox_custom"))
+   expect(kind(id)==null,"no replacement of semantic or unrelated sprite "+id);
+  expect(!VanillaWidgets.sprite(null,GuiPipeline.TEXTURED,Identifier.parse("mod:widget/button"),0,0,20,20,-1),"foreign sprite falls back");
+  expect(!VanillaWidgets.sprite(null,GuiPipeline.TEXTURED,Identifier.parse("minecraft:widget/button"),0,0,20,20,0xff123456),"tinted vanilla sprite falls back");
+  expect(!VanillaWidgets.sprite(null,GuiPipeline.DEFAULT,Identifier.parse("minecraft:widget/button"),0,0,20,20,-1),"nonstandard pipeline falls back");
+  expect(!VanillaWidgets.validBox(0,0,0,20) && !VanillaWidgets.validBox(0,0,2,20) && !VanillaWidgets.validBox(0,0,20,-1),"invalid sprite dimensions fall back");
+  expect(!VanillaWidgets.validBox(Integer.MAX_VALUE-4,0,20,20),"bounds cannot overflow");
+  expect(VanillaWidgets.sliderLayout(0,0,19,20,.5)==null && VanillaWidgets.sliderLayout(0,0,80,16,.5)==null && VanillaWidgets.sliderLayout(0,0,80,20,Double.NaN)==null,"unusual slider falls back as a whole");
+  expect(VanillaWidgets.sliderLayout(0,0,80,20,Double.POSITIVE_INFINITY)==null,"nonfinite slider falls back");
+  for(boolean light:List.of(false,true)){
+   var normal=VanillaWidgets.palette(light,true,false);
+   var hover=VanillaWidgets.palette(light,true,true);
+   var disabled=VanillaWidgets.palette(light,false,false);
+   expect(!normal.equals(hover)&&!normal.equals(disabled)&&!disabled.equals(hover),"distinct native states");
+   expect(disabled.equals(VanillaWidgets.palette(light,false,true)),"disabled does not highlight");
+   for(var palette:List.of(normal,hover)){
+    expect(1.05/(luminance(palette.top())+.05)>=4.5 && 1.05/(luminance(palette.bottom())+.05)>=4.5,"preserves white text contrast");
+   }
+  }
+  expect(!VanillaWidgets.palette(false,true,false).equals(VanillaWidgets.palette(true,true,false)),"appearance changes material");
+  int x=13,y=27,w=200,h=20;
+  for(double value:List.of(-.5,0.0,.13,.5,.75,1.0,1.5)){
+   var s=VanillaWidgets.sliderLayout(x,y,w,h,value);
+   expect(near(s.start(),x+4)&&near(s.end(),x+w-4),"track maps vanilla input range");
+   expect(near(s.thumb(),s.start()+(int)(Math.clamp(value,0.0,1.0)*(w-8))),"matches native handle center");
+   expect(s.thumb()-s.radius()>=x&&s.thumb()+s.radius()<=x+w&&s.trackY()+s.radius()<=y+h,"thumb stays in original hitbox");
+   expect(s.labelBottom()<=s.trackY()-s.radius(),"label lane above track");
+  }
+  var original=new Matrix3x2f().translate(10,20);
+  var clip=new ScreenRectangle(16,26,25,15);
+  GuiElementRenderState extracted=VanillaWidgets.element(original,clip,0,0,40,20,Kind.button,true,true,false,255,null);
+  expect(extracted.bounds().equals(new ScreenRectangle(16,26,25,14))&&extracted.scissorArea().equals(clip),"transformed bounds intersect clip");
+  original.translate(700,800);
+  Sink snapshot=new Sink();extracted.buildVertices(snapshot);
+  expect(snapshot.points.stream().allMatch(p->p[0]>=10&&p[0]<=50&&p[1]>=20&&p[1]<=40),"pose snapshot survives mutation");
+  expect(VanillaWidgets.element(new Matrix3x2f(),new ScreenRectangle(200,200,30,30),0,0,40,20,Kind.button,true,true,false,255,null)==null,"fully clipped control is not submitted");
+  for(var kind:Kind.values()){
+   boolean checkbox=kind==Kind.checkbox || kind==Kind.checkboxHighlighted || kind==Kind.checked || kind==Kind.checkedHighlighted;
+   int size=checkbox?17:200;
+   for(boolean light:List.of(false,true)) for(int alpha:List.of(0,127,255)){
+    Sink out=mesh(new Matrix3x2f(),null,10,20,size,20,kind,light,kind!=Kind.disabled,kind==Kind.highlighted,alpha,.6);
+    expect(out.points.stream().allMatch(p->p[0]>=10-.001f&&p[0]<=10+size+.001f&&p[1]>=20-.001f&&p[1]<=40+.001f),"geometry within original widget");
+   }
+  }
+  var on=mesh(new Matrix3x2f(),null,0,0,80,20,Kind.slider,true,true,false,255,.5);
+  var off=mesh(new Matrix3x2f(),null,0,0,80,20,Kind.slider,true,false,true,255,.5);
+  expect(on.points.size()==off.points.size()&&!on.colors.equals(off.colors),"disabled slider keeps geometry and changes palette");
+  var check=mesh(new Matrix3x2f(),null,0,0,17,17,Kind.checked,false,true,false,255,0);
+  var box=mesh(new Matrix3x2f(),null,0,0,17,17,Kind.checkbox,false,true,false,255,0);
+  expect(check.points.size()==box.points.size()+8,"checked adds a two-stroke glyph instead of changing layout");
+  System.out.println("PASS: "+checks+" vanilla widget checks (mesh, palette, clipping and layout; no GPU assertion)");
+ }
+}
