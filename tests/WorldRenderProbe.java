@@ -12,6 +12,10 @@ import net.minecraft.world.phys.Vec3;
 import why.nully.cry.client.graphics.rendering.*;
 import why.nully.cry.client.graphics.rendering.world.WorldRenderer;
 import why.nully.cry.client.graphics.rendering.world.SpatialControlsLayout;
+import why.nully.cry.client.graphics.rendering.world.SpatialGlassMesh;
+import why.nully.cry.client.graphics.rendering.world.PlanarMesh;
+import why.nully.cry.client.graphics.rendering.world.PlanePoint;
+import why.nully.cry.client.graphics.rendering.world.PaintRegion;
 import why.nully.cry.client.graphics.rendering.world.SpatialControlState;
 import why.nully.cry.client.graphics.rendering.world.SpatialTile;
 import why.nully.cry.client.graphics.rendering.world.SpatialPressGate;
@@ -117,7 +121,7 @@ class WorldRenderProbe {
     for(double size:new double[]{.65,1,1.5}) {
      boolean all=true;
      for(var tile:SpatialTile.values()) {
-      var direction=a.transform(tile.getX()*size,0,.037*size).subtract(CAMERA);
+      var direction=a.transform(tile.getX()*size,0,.024*size).subtract(CAMERA);
       var hit=layout.hit(a,size,CAMERA,direction,4);
       all &= hit!=null && hit.getTile()==tile && hit.getDistance()<=4 && near(hit.getPoint().distanceTo(CAMERA),hit.getDistance());
      }
@@ -125,7 +129,7 @@ class WorldRenderProbe {
     }
    }
   }
-  var center=anchor.transform(0,0,.037);
+  var center=anchor.transform(0,0,.024);
   var toward=center.subtract(CAMERA);
   var themeHit=layout.hit(anchor,1,CAMERA,toward,4);
   expect(themeHit!=null && themeHit.getTile()==SpatialTile.appearance,"center is theme tile");
@@ -137,9 +141,9 @@ class WorldRenderProbe {
   expect(layout.hit(anchor,1,CAMERA,Vec3.ZERO,4)==null,"zero direction");
   expect(layout.hit(anchor,1,CAMERA,new Vec3(Double.NaN,0,0),4)==null,"invalid direction");
   expect(layout.hit(anchor,0,CAMERA,toward,4)==null,"invalid scale");
-  expect(layout.hit(anchor,1,CAMERA,anchor.transform(.275,0,.037).subtract(CAMERA),4)==null,"gap not clickable");
-  expect(layout.hit(anchor,1,CAMERA,anchor.transform(.242,.317,.037).subtract(CAMERA),4)==null,"rounded corner not clickable");
-  expect(layout.hit(anchor,1,CAMERA,anchor.transform(.14,.3,.037).subtract(CAMERA),4)!=null,"inside rounded tile");
+  expect(layout.hit(anchor,1,CAMERA,anchor.transform(.275,0,.024).subtract(CAMERA),4)==null,"gap not clickable");
+  expect(layout.hit(anchor,1,CAMERA,anchor.transform(.242,.317,.024).subtract(CAMERA),4)==null,"rounded corner not clickable");
+  expect(layout.hit(anchor,1,CAMERA,anchor.transform(.14,.3,.024).subtract(CAMERA),4)!=null,"inside rounded tile");
   var clips=new java.util.concurrent.atomic.AtomicInteger();
   expect(layout.visibleHit(anchor,1,CAMERA,toward,4,(from,to)->{clips.incrementAndGet();return false;})!=null,"clear ray");
   expect(layout.visibleHit(anchor,1,CAMERA,toward,4,(from,to)->{clips.incrementAndGet();return true;})==null,"occlusion rejects click");
@@ -175,15 +179,100 @@ class WorldRenderProbe {
   expect(state.active(SpatialTile.island) && !state.active(SpatialTile.appearance) && state.active(SpatialTile.screenshot),"state maps real toggles");
   var unavailable=new SpatialControlState(false,false,false,false);
   expect(!unavailable.available(SpatialTile.island) && unavailable.available(SpatialTile.appearance) && !unavailable.available(SpatialTile.screenshot),"disabled tile cannot activate");
-  var controlFrame=Render3D.Companion.extract(CAMERA,c->{expect(layout.draw(c,anchor,1,state,SpatialTile.appearance),"all controls admitted");return Unit.INSTANCE;});
-  var plainFrame=Render3D.Companion.extract(CAMERA,c->{expect(layout.draw(c,anchor,1,state,null),"all controls admitted without hover");return Unit.INSTANCE;});
-  expect(controlFrame.getLines().isEmpty() && controlFrame.getQuads().size()>150 && controlFrame.getQuads().size()<1024,"bounded single gradient geometry material");
+  var mesh=new SpatialGlassMesh(anchor,1,1);
+  var controlFrame=Render3D.Companion.extract(CAMERA,c->{expect(layout.drawPanel(c,mesh,state,SpatialTile.appearance),"all controls admitted");return Unit.INSTANCE;});
+  var plainFrame=Render3D.Companion.extract(CAMERA,c->{expect(layout.drawPanel(c,mesh,state,null),"all controls admitted without hover");return Unit.INSTANCE;});
+  expect(controlFrame.getLines().isEmpty() && controlFrame.getQuads().size()>150 && controlFrame.getQuads().size()<=1400,"bounded single gradient geometry material");
   expect(controlFrame.getQuads().size()==plainFrame.getQuads().size() && !controlFrame.getQuads().equals(plainFrame.getQuads()),"hover changes color not hit geometry");
+  expect(plainFrame.getQuads().size()<=1400,"coalesced static geometry budget");
+  var repeated=Render3D.Companion.extract(CAMERA,c->{layout.drawPanel(c,mesh,state,null);return Unit.INSTANCE;});
+  expect(repeated.getQuads().equals(plainFrame.getQuads()),"stable cached geometry and paint");
+  var lightFrame=Render3D.Companion.extract(CAMERA,c->{layout.drawPanel(c,mesh,new SpatialControlState(true,true,true,true),null);return Unit.INSTANCE;});
+  var obliqueAnchor=SpatialGlassAnchor.Companion.inFrontOf(CAMERA,143,53);
+  var obliqueMesh=new SpatialGlassMesh(obliqueAnchor,1.3,.7);
+  var oblique=Render3D.Companion.extract(CAMERA,c->{layout.drawPanel(c,obliqueMesh,state,null);return Unit.INSTANCE;});
+  verifyTiling(controlFrame,anchor,1);
+  verifyTiling(lightFrame,anchor,1);
+  expect(lightFrame.getQuads().size()<=1400 && oblique.getQuads().size()<=1400,"bounded light and oblique geometry");
+  verifyTiling(oblique,obliqueAnchor,1.3);
+  System.out.println("Spatial composite: "+controlFrame.getQuads().size()+" dark, "+lightFrame.getQuads().size()+" light quads");
   var cap=Render3D.Companion.extract(CAMERA,c->{
    for(int i=0;i<Render3D.MAX_PRIMITIVES;i++) if(!c.line(A,B,C,1)) throw new AssertionError();
-   expect(!layout.draw(c,anchor,1,state,SpatialTile.appearance),"partial frame cannot publish target");return Unit.INSTANCE;
+   expect(!layout.drawPanel(c,mesh,state,SpatialTile.appearance),"partial frame cannot publish target");return Unit.INSTANCE;
   });
   expect(cap.getQuads().isEmpty(),"cap bounds UI");
+ }
+ static double[] project(Vertex3D vertex,SpatialGlassAnchor anchor) {
+  Vec3 ct=vec(vertex).subtract(anchor.getCenter().subtract(CAMERA));
+  return new double[]{ct.dot(anchor.getRight()),ct.dot(anchor.getUp()),ct.dot(anchor.getNormal())};
+ }
+ static double cross(double[] a,double[] b,double[] c){return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);}
+ static void verifyTiling(Frame3D frame,SpatialGlassAnchor anchor,double scale) {
+  // Project exactly the submitted float vertices, not a second geometry implementation.
+  var polygons=new ArrayList<double[][]>();var levels=new ArrayList<Double>();double area=0;boolean valid=true;
+  for(var q:frame.getQuads()) {
+   var a=project(q.getA(),anchor);var b=project(q.getB(),anchor);
+   var c=project(q.getC(),anchor);var d=project(q.getD(),anchor);
+   double t0=cross(a,b,c),t1=cross(a,c,d);
+   valid &= Double.isFinite(t0) && Double.isFinite(t1) && t0>=-1e-8 && t1>=-1e-8;
+   area+=(t0+t1)*.5;
+   polygons.add(new double[][]{a,b,c,d});for(var v:new double[][]{a,b,c,d}) levels.add(v[1]);
+  }
+  expect(valid,"native quad triangulation non-inverted");
+  double intended=(1.88*1.14-(4-Math.PI)*.205*.205)*scale*scale;
+  expect(Math.abs(area-intended)<.002*scale*scale,"whole silhouette area preserved, no double-covered layers");
+  // For every band between projected vertices, compare horizontal interiors. Any diagonal
+  // overlay or hole produces an overlap/gap in this test, regardless of sorting order.
+  levels.sort(Double::compare);
+  var ys=new ArrayList<Double>();
+  for(double y:levels) if(ys.isEmpty() || y-ys.getLast()>1e-5) ys.add(y);
+  boolean disjoint=true;
+  for(int k=0;k+1<ys.size() && disjoint;k++) {
+   double y=(ys.get(k)+ys.get(k+1))*.5;
+   var spans=new ArrayList<double[]>();
+   for(var polygon:polygons) {
+    double min=Double.POSITIVE_INFINITY,max=Double.NEGATIVE_INFINITY;
+    for(int i=0;i<4;i++){
+     double[] a=polygon[i],b=polygon[(i+1)%4];
+     if((a[1]<=y && b[1]>y)||(b[1]<=y && a[1]>y)){
+      double x=a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]);min=Math.min(min,x);max=Math.max(max,x);
+     }
+    }
+    if(max-min>1e-7) spans.add(new double[]{min,max});
+   }
+   spans.sort(java.util.Comparator.comparingDouble(v->v[0]));
+   double right=Double.NEGATIVE_INFINITY;
+   for(var span:spans){
+    if(Double.isFinite(right) && Math.abs(span[0]-right)>2e-5){disjoint=false;break;}
+    right=Math.max(right,span[1]);
+   }
+  }
+  expect(disjoint,"all horizontal interiors exactly partition surface");
+ }
+ static java.util.List<PlanePoint> rectangle(double x,double y,double w,double h) {
+  return List.of(new PlanePoint(x,y),new PlanePoint(x+w,y),new PlanePoint(x+w,y+h),new PlanePoint(x,y+h));
+ }
+ static double polygonArea(why.nully.cry.client.graphics.rendering.world.PlanarQuad<?> q) {
+  var p=List.of(q.getA(),q.getB(),q.getC(),q.getD());double a=0;
+  for(int i=0;i<4;i++){var from=p.get(i);var to=p.get((i+1)%4);a+=from.getX()*to.getY()-from.getY()*to.getX();}
+  return a*.5;
+ }
+ static void compositor() {
+  var compositor=PlanarMesh.INSTANCE;
+  expect(compositor.over(0x0000ffff,0x80998877)==0x80998877,"transparent foreground identity");
+  expect(compositor.over(0xff123456,0x80665544)==0xff123456,"opaque foreground identity");
+  expect(compositor.over(0x80ff0000,0x800000ff)==0xc0aa0055,"straight alpha composition");
+  expect(compositor.over(0x0000ff00,0x000000ff)==0,"zero alpha normalized");
+  var cells=compositor.compose(List.of(new PaintRegion<>(rectangle(0,0,2,2),"base"),new PaintRegion<>(rectangle(1,1,2,2),"overlay")));
+  double base=cells.stream().filter(q->q.getPaint().equals("base")).mapToDouble(WorldRenderProbe::polygonArea).sum();
+  double over=cells.stream().filter(q->q.getPaint().equals("overlay")).mapToDouble(WorldRenderProbe::polygonArea).sum();
+  expect(near(base,3)&&near(over,4),"overlapping source regions partition with topmost ownership");
+  // Rotated edges cross inside the bands, not merely at input vertices.
+  var diamond=List.of(new PlanePoint(1,-.5),new PlanePoint(2.5,1),new PlanePoint(1,2.5),new PlanePoint(-.5,1));
+  var crossed=compositor.compose(List.of(new PaintRegion<>(rectangle(0,0,2,2),"base"),new PaintRegion<>(diamond,"overlay")));
+  double visibleBase=crossed.stream().filter(q->q.getPaint().equals("base")).mapToDouble(WorldRenderProbe::polygonArea).sum();
+  double visibleOverlay=crossed.stream().filter(q->q.getPaint().equals("overlay")).mapToDouble(WorldRenderProbe::polygonArea).sum();
+  expect(near(visibleBase,.5)&&near(visibleOverlay,4.5),"crossing edges create correct additional bands");
  }
  static int maxGlassAlpha(){return 153;}
  static void closed(Render3D c){
@@ -242,6 +331,7 @@ class WorldRenderProbe {
   }
   spatialGlass();
   spatialControls();
+  compositor();
   System.out.println("PASS: "+checks+" world-render checks (no visual GPU assertion)");
  }
 }

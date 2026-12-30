@@ -51,8 +51,12 @@ class SpatialGlass:Function("Spatial Glass",Category.visual,"Place spatial glass
   val size=scale.value
   if (current==null || !event.cameraYaw.isFinite() || !event.cameraPitch.isFinite()) { visible=null;return }
   val mesh=current.mesh(event.level,event.canvas.camera,event.cameraYaw,event.cameraPitch,size,opacity.value)
-  if (mesh==null || !mesh.draw(event.canvas) || content.value!="controls") { visible=null;return }
-  if (!SpatialControlsLayout.frontFacing(mesh.anchor,event.canvas.camera)) { visible=null;return }
+  if (mesh==null) { visible=null;return }
+  if (content.value!="controls" || !SpatialControlsLayout.frontFacing(mesh.anchor,event.canvas.camera)) {
+   mesh.draw(event.canvas)
+   visible=null
+   return
+  }
   val currentState=state(island())
   val client=Minecraft.getInstance()
   val player=client.player
@@ -60,7 +64,7 @@ class SpatialGlass:Function("Spatial Glass",Category.visual,"Place spatial glass
    SpatialControlInput.visibleHit(event.level,player,mesh.anchor,size.toDouble(),event.canvas.camera,
     SpatialControlsLayout.forward(event.cameraYaw,event.cameraPitch))?.tile?.takeIf(currentState::available)
   } else null
-  val complete=SpatialControlsLayout.draw(event.canvas,mesh.anchor,size.toDouble(),currentState,hover)
+  val complete=SpatialControlsLayout.drawPanel(event.canvas,mesh,currentState,hover)
   visible=if (complete && hover!=null) VisibleSpatialTile(current,mesh.anchor,size,hover,currentState.active(hover),System.nanoTime()) else null
  }
 
